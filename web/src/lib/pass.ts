@@ -115,8 +115,10 @@ export function passabilityScore(
 
   // Pick the worst band.
   const ORDER: PassBand[] = ["go", "chains", "hold", "closed"];
-  return scores.reduce((worst, current) =>
-    ORDER.indexOf(current) > ORDER.indexOf(worst) ? current : worst
+  return scores.reduce<PassBand>(
+    (worst, current) =>
+      ORDER.indexOf(current) > ORDER.indexOf(worst) ? current : worst,
+    "go"
   );
 }
 
