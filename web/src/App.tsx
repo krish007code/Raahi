@@ -217,6 +217,27 @@ export default function App() {
                 onSubmit={onSubmit}
                 className="mt-8 flex flex-col gap-5"
               >
+                {/* Quick-fill for demo / checkpoint officers */}
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    { label: "Morning crossing", start: "06:00", end: "10:00" },
+                    { label: "Afternoon crossing", start: "11:00", end: "15:00" },
+                    { label: "Full day", start: "06:00", end: "18:00" },
+                  ] as const).map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setWindowStart(preset.start);
+                        setWindowEnd(preset.end);
+                      }}
+                      className="rounded-full border border-line bg-paper/70 px-3 py-1.5 text-[12px] font-medium text-ink-soft transition-colors hover:border-ink hover:text-ink"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Route — only Zojila for now, more in future */}
                 <SelectField
                   label="Pass / Route"
