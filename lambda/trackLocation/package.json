@@ -1,0 +1,10 @@
+{
+  "name": "raahi-track-location",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Raahi trackLocation Lambda — opt-in, short-lived vehicle beacon for emergency triage.",
+  "main": "index.mjs",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.670.0"
+  }
+}

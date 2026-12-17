@@ -1,0 +1,336 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* ------------------------------------------------------------------ */
+/* Sola — EXACT design spec. Palette, type, motion locked.            */
+/* ------------------------------------------------------------------ */
+@theme {
+  --font-display: "Geist", sans-serif;
+  --font-sans: "Geist", sans-serif;
+  --font-mono: "Geist Mono", monospace;
+
+  /* Exact palette — nothing else, no gradients (except numeral shimmer) */
+  --color-paper: #faf6f0;
+  --color-ink: #191512;
+  --color-ink-soft: #6b5f52;
+  --color-line: #e8dfd3;
+
+  /* Danger scale — graphics only, never body text */
+  --color-d-safe: #15803d;
+  --color-d-caution: #ca8a04;
+  --color-d-hot: #ea580c;
+  --color-d-danger: #dc2626;
+
+  /* shadcn theme tokens, mapped to Sola's exact palette */
+  --color-background: #faf6f0;
+  --color-foreground: #191512;
+  --color-muted: #e8dfd3;
+  --color-muted-foreground: #6b5f52;
+  --color-primary: #191512;
+  --color-primary-foreground: #faf6f0;
+  --color-secondary: #e8dfd3;
+  --color-secondary-foreground: #191512;
+  --color-accent: #e8dfd3;
+  --color-accent-foreground: #191512;
+  --color-popover: #faf6f0;
+  --color-popover-foreground: #191512;
+  --color-border: #e8dfd3;
+  --color-input: #e8dfd3;
+  --color-ring: #ea580c;
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #faf6f0;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Custom text selection — orange bg, white text */
+  ::selection {
+    background: var(--color-d-hot);
+    color: #fff;
+  }
+
+  /* 2px orange focus outlines */
+  :focus-visible {
+    outline: 2px solid var(--color-d-hot);
+    outline-offset: 2px;
+  }
+
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    opacity: 0.5;
+    cursor: pointer;
+  }
+
+  /* iOS: keep the time value left-aligned like the other fields, and stop
+     the native control from forcing its own minimum width. */
+  input[type="time"] {
+    min-width: 0;
+  }
+  input[type="time"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle grain overlay ~3% */
+  .grain::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    pointer-events: none;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Solid heat-orange numeral with a ONE-SHOT shimmer sweep on load, then
+     settles to solid #EA580C. The only animated gradient, per spec. */
+  .numeral-shimmer-once {
+    color: #ea580c;
+    background: linear-gradient(
+      100deg,
+      #ea580c 0%,
+      #ca8a04 42%,
+      #ffffff 50%,
+      #ca8a04 58%,
+      #ea580c 100%
+    );
+    background-size: 220% 100%;
+    background-position: 220% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: numeral-sweep-once 1.1s ease-out 0.2s 1 forwards;
+  }
+  @keyframes numeral-sweep-once {
+    to {
+      background-position: 0 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .numeral-shimmer-once {
+      animation: none;
+      -webkit-text-fill-color: #ea580c;
+    }
+  }
+
+  /* Hero numeral shimmer — warm-toned gradient clipped to text, CSS-only.
+     This is the ONLY permitted gradient. */
+  .numeral-shimmer {
+    background: linear-gradient(
+      100deg,
+      #ea580c 0%,
+      #ca8a04 35%,
+      #ea580c 50%,
+      #dc2626 70%,
+      #ea580c 100%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: numeral-sweep 6s linear infinite;
+  }
+  @keyframes numeral-sweep {
+    to {
+      background-position: 220% 0;
+    }
+  }
+
+  /* Skeleton shimmer in sand tones — loading, never a spinner */
+  .skeleton {
+    background: linear-gradient(
+      100deg,
+      #efe7db 20%,
+      #f6f0e7 40%,
+      #efe7db 60%
+    );
+    background-size: 200% 100%;
+    animation: skeleton-sweep 1.4s ease-in-out infinite;
+  }
+  @keyframes skeleton-sweep {
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .numeral-shimmer,
+    .skeleton {
+      animation: none;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+}
+
+/* Marching-ants drift arrow on the haze map — dashes flow toward the drift tip. */
+@keyframes drift-flow {
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+.animate-drift-flow {
+  animation: drift-flow 0.9s linear infinite;
+}
+
+/* ---- Haze map animated markers (Leaflet divIcons) ---- */
+.haze-marker {
+  background: none;
+  border: none;
+}
+@keyframes haze-drop-in {
+  0% { transform: scale(0) translateY(-16px); opacity: 0; }
+  60% { transform: scale(1.12) translateY(2px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+.haze-drop {
+  animation: haze-drop-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+@keyframes haze-flicker {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.18); opacity: 0.82; }
+}
+.haze-flicker {
+  animation: haze-flicker 1.6s ease-in-out infinite;
+}
+.haze-flame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+}
+.haze-flame.hot {
+  background: #dc2626;
+  box-shadow: 0 0 10px rgba(220, 38, 38, 0.55);
+}
+.haze-flame.nom {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
+}
+/* White teardrop pin (21st.dev design) with flame badge inside. */
+.haze-pin {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  filter: drop-shadow(0 3px 1px rgba(0, 0, 0, 0.15));
+}
+.haze-pin-face {
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.haze-pin-face.hot {
+  background: #dc2626;
+}
+.haze-pin-face.nom {
+  background: #f59e0b;
+}
+.haze-city {
+  position: relative;
+  width: 30px;
+  height: 30px;
+}
+.haze-city-dot {
+  position: absolute;
+  inset: 7px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 2px solid #fff;
+}
+@keyframes haze-ping {
+  0% { transform: scale(1); opacity: 0.5; }
+  80%, 100% { transform: scale(2.2); opacity: 0; }
+}
+.haze-city-ping {
+  position: absolute;
+  inset: 7px;
+  border-radius: 9999px;
+  background: rgba(37, 99, 235, 0.4);
+  animation: haze-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.haze-city-label {
+  position: absolute;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #191512;
+  backdrop-filter: blur(4px);
+}
+.haze-drift {
+  stroke-dasharray: 6 4;
+  animation: drift-flow 0.9s linear infinite;
+}
+
+/* Glass card — emergency section floats over the animated sky/cloud
+   background. Deliberately very transparent: text sits over the running
+   background, with only a light blur and a soft white text halo keeping
+   ink text readable over every sky state (clear blue to hazy grey).
+   Emergency-number pills carry slightly stronger backing of their own. */
+.glass-card {
+  background: rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow:
+    0 8px 32px rgba(25, 21, 18, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+/* Halo behind plain text only — solid buttons and number pills keep
+   their own backing and stay crisp. */
+.glass-card :is(h3, p, label) {
+  text-shadow:
+    0 1px 10px rgba(255, 255, 255, 0.75),
+    0 0 3px rgba(255, 255, 255, 0.6);
+}
+
+/* Dot-screen print texture for the haze map — dotted aesthetic over real geography. */
+.haze-dots {
+  background-image: radial-gradient(circle, rgba(25, 21, 18, 0.16) 1.2px, transparent 1.3px);
+  background-size: 7px 7px;
+}

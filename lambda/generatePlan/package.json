@@ -1,0 +1,10 @@
+{
+  "name": "raahi-generate-plan",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Raahi generatePlan Lambda — Bedrock Nova Lite corridor advisory.",
+  "main": "index.mjs",
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.670.0"
+  }
+}
