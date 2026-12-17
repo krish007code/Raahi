@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 
 /* ------------------------------------------------------------------ */
-/* Sola — EXACT design spec. Palette, type, motion locked.            */
+/* Raahi — design tokens. Palette, type, motion locked.                */
 /* ------------------------------------------------------------------ */
 @theme {
   --font-display: "Geist", sans-serif;
@@ -21,7 +21,7 @@
   --color-d-hot: #ea580c;
   --color-d-danger: #dc2626;
 
-  /* shadcn theme tokens, mapped to Sola's exact palette */
+  /* shadcn theme tokens, mapped to Raahi's palette */
   --color-background: #faf6f0;
   --color-foreground: #191512;
   --color-muted: #e8dfd3;
