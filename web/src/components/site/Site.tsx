@@ -89,13 +89,7 @@ export function SiteFooter({ lang }: { lang: LangCode }) {
           { name: tr(lang, "footerPrivacy"), onClick: () => setModal("privacy") },
           { name: tr(lang, "footerTerms"), onClick: () => setModal("terms") },
         ]}
-        credits={[
-          { name: "Shivain Gupta", role: tr(lang, "creditDeveloped") },
-          {
-            name: "Felicia Huang",
-            role: tr(lang, "creditFeliciaRole"),
-          },
-        ]}
+        credits={[]}
       />
 
       <AnimatePresence>
