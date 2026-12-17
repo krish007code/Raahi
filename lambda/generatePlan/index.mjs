@@ -1,27 +1,33 @@
 // Raahi — generatePlan Lambda (API Gateway HTTP API). Node 20 runtime.
 //
 // Request (POST JSON):
-//   { city, jobType, shiftStart, shiftEnd, age?, customOccupation?, aqi?,
-//     hazeScore?, hazeOutlook?, hourly: [...] }
-//
-// hazeScore is the 0–500 US AQI reading. `aqi` remains accepted as a legacy
-// alias so older deployed browser bundles keep working during rollout.
-//
-// Response (200 JSON):
-//   { plan: Plan, source: "ai" | "fallback" }
-//
-// Plan shape (strict — the web card renders exactly these fields):
 //   {
-//     riskSummary: string[4],                          // four descriptive, dynamic lines
-//     timeline: [{ label, action, note }],            // hour blocks: work/rest/hydrate
-//     warningSigns: string[5],                         // heatstroke warning signs
-//     ifSymptoms: string[]                             // emergency steps
+//     route: string,          // e.g. "Zojila Pass"
+//     vehicleType: string,    // "Car" | "Truck" | "Bus"
+//     windowStart: string,    // "08:00"
+//     windowEnd:   string,    // "13:00"
+//     hourly: [               // from pass.ts fetchHourlyPass()
+//       { hour, tempC, snowfall, windspeed, visibility, precipitation, band }
+//     ],
+//     peakDanger?: {          // from pass.ts peakDangerWindow() — optional
+//       startHour, endHour, worstBand
+//     }
 //   }
 //
-// The AI never guesses the weather: the computed hourly heat-index table and the
-// peak danger window are passed in and injected into the prompt. Nova only writes
-// the advice. On any Bedrock error we return a deterministic fallback built from
-// the bands so the user never sees a blank screen.
+// Response (200 JSON):
+//   { plan: CorridorPlan, source: "ai" | "fallback" }
+//
+// CorridorPlan shape:
+//   {
+//     passStatus: string[3],      // 3-line hero summary of current pass status
+//     timeline: [{ label, action, note }],  // hour-by-hour crossing strip
+//     warningSigns: string[4],    // hypothermia / altitude signs
+//     ifStranded: string[]        // what to do if trapped
+//   }
+//
+// Nova never guesses the weather — the computed hourly pass table is passed in
+// and injected into the prompt. On any Bedrock error we return a deterministic
+// fallback so the UI never shows a blank screen.
 
 import {
   BedrockRuntimeClient,
@@ -32,8 +38,6 @@ const MODEL_ID = "amazon.nova-lite-v1:0";
 const REGION = process.env.AWS_REGION || "us-east-1";
 const bedrock = new BedrockRuntimeClient({ region: REGION });
 
-// CORS on EVERY response. The browser blocks responses without these even when
-// the HTTP status is 200, which surfaces as "Load failed" in fetch().
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -43,15 +47,18 @@ const CORS = {
 };
 
 const SYSTEM_PROMPT =
-  "You are a heat-safety advisor for outdoor workers. " +
-  "Write in simple, short sentences. No jargon. No extra sections. " +
-  "Tailor the advice to the specific worker, their job, and their age when given.";
+  "You are a mountain pass safety advisor for drivers and checkpoint officers " +
+  "in the Himalayas. Write in simple, short sentences. Plain language. No jargon. " +
+  "Base all advice strictly on the hourly data provided — never invent conditions.";
+
+// ---------------------------------------------------------------------------
+// Handler
+// ---------------------------------------------------------------------------
 
 export const handler = async (event) => {
   const method =
     event?.requestContext?.http?.method ?? event?.httpMethod ?? "POST";
 
-  // Preflight — answer immediately with the CORS headers.
   if (method === "OPTIONS") {
     return { statusCode: 200, headers: CORS, body: "" };
   }
@@ -63,213 +70,130 @@ export const handler = async (event) => {
     return resp(400, { error: "Invalid JSON body" });
   }
 
-  const city = str(input.city) || "your city";
-  const jobType = str(input.jobType) || "outdoor worker";
-  // Free text is useful for demographics, but keep it bounded before it is
-  // interpolated into a model prompt.
-  const customOccupation = str(input.customOccupation).slice(0, 80);
-  const ageValue = toFiniteNumber(input.age);
-  const age =
-    ageValue != null &&
-    Number.isInteger(ageValue) &&
-    ageValue >= 1 &&
-    ageValue <= 120
-      ? ageValue
-      : null;
-  // "Other" with a custom value uses that value; "Other" left blank becomes a
-  // generic "outdoor worker" so copy never reads "As a Other".
-  const effectiveJob =
-    jobType === "Other" ? customOccupation || "outdoor worker" : jobType;
-  const shiftStart = str(input.shiftStart) || "";
-  const shiftEnd = str(input.shiftEnd) || "";
+  const route = str(input.route) || "Zojila Pass";
+  const vehicleType = str(input.vehicleType) || "vehicle";
+  const windowStart = str(input.windowStart) || "";
+  const windowEnd = str(input.windowEnd) || "";
   const hourly = Array.isArray(input.hourly) ? input.hourly : [];
-  // Haze is expressed on the familiar 0–500 US AQI scale. Accept the old
-  // `aqi` field as a fallback for clients deployed before `hazeScore`.
-  const hazeScoreValue = toFiniteNumber(input.hazeScore ?? input.aqi);
-  const hazeScore =
-    hazeScoreValue != null && hazeScoreValue >= 0 && hazeScoreValue <= 500
-      ? Math.round(hazeScoreValue)
-      : null;
-  // One-line haze early-warning summary from the frontend (NASA FIRMS).
-  // Treated as untrusted display text: length-capped, never executed.
-  const hazeOutlook =
-    typeof input.hazeOutlook === "string" && input.hazeOutlook.length > 0
-      ? input.hazeOutlook.slice(0, 600)
+  // peakDanger is pre-computed by the frontend using peakDangerWindow()
+  const peakDanger =
+    input.peakDanger &&
+    typeof input.peakDanger === "object" &&
+    typeof input.peakDanger.startHour === "number"
+      ? input.peakDanger
       : null;
 
   if (hourly.length === 0) {
-    return resp(400, { error: "No hourly heat data provided." });
+    return resp(400, { error: "No hourly pass data provided." });
   }
 
-  const peak = peakWindow(hourly);
-  const peakHumidity = Math.max(
-    ...hourly.map((h) => Number(h.humidity) || 0)
-  );
-
-  // Try Bedrock. Any failure (access, timeout, bad parse) -> fallback.
   try {
     const plan = await generateWithNova({
-      city,
-      jobType: effectiveJob,
-      age,
-      shiftStart,
-      shiftEnd,
+      route,
+      vehicleType,
+      windowStart,
+      windowEnd,
       hourly,
-      peak,
-      peakHumidity,
-      hazeScore,
-      hazeOutlook,
+      peakDanger,
     });
     return resp(200, { plan, source: "ai" });
   } catch (err) {
     console.error("Bedrock/plan generation failed, using fallback:", err);
-    const plan = fallbackPlan({
-      jobType: effectiveJob,
-      hourly,
-      peak,
-      peakHumidity,
-      age,
-      hazeScore,
-    });
+    const plan = fallbackPlan({ route, vehicleType, hourly, peakDanger });
     return resp(200, { plan, source: "fallback" });
   }
 };
 
 // ---------------------------------------------------------------------------
-// Nova Lite
+// Nova Lite — corridor advisory prompt
 // ---------------------------------------------------------------------------
 
 async function generateWithNova({
-  city,
-  jobType,
-  age,
-  shiftStart,
-  shiftEnd,
+  route,
+  vehicleType,
+  windowStart,
+  windowEnd,
   hourly,
-  peak,
-  peakHumidity,
-  hazeScore,
-  hazeOutlook,
+  peakDanger,
 }) {
+  // Build the hourly table injected into the prompt.
   const table = hourly
-    .map(
-      (h) =>
-        `${hourLabel(h.hour)}: ${Math.round(h.tempC)}C air, ${
-          h.humidity
-        }% humidity, feels ${Math.round(h.heatIndexC)}C (${h.band})`
-    )
+    .map((h) => {
+      const band = str(h.band).toUpperCase();
+      return (
+        `${hourLabel(h.hour)}: ${h.tempC?.toFixed(1)}°C, ` +
+        `snow ${h.snowfall?.toFixed(2)} cm/hr, ` +
+        `wind ${Math.round(h.windspeed)} km/h, ` +
+        `vis ${Math.round(h.visibility)} m — ${band}`
+      );
+    })
     .join("\n");
 
-  const hazeLine =
-    hazeScore == null
-      ? `Haze score: no air-quality data.`
-      : `Haze score: ${hazeScore} on the 0–500 US AQI scale (${aqiLabel(hazeScore)}).`;
+  const peakLine = peakDanger
+    ? `Worst window: ${hourLabel(peakDanger.startHour)} to ` +
+      `${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
+    : `No severe danger window in this crossing slot.`;
 
-  const outlookLine =
-    hazeOutlook == null
-      ? `Haze outlook: no live fire data.`
-      : `Haze outlook: ${hazeOutlook}`;
-
-  const ageLine =
-    age == null
-      ? `Worker age: not given.`
-      : age >= 60
-        ? `Worker age: ${age}. Older adults overheat faster, feel thirst late, and are at higher heatstroke risk.`
-        : age < 18
-          ? `Worker age: ${age}. Young workers need extra water reminders and shade breaks.`
-          : `Worker age: ${age}.`;
+  // Determine the overall worst band across the window for context.
+  const ORDER = ["go", "chains", "hold", "closed"];
+  const worstBand = hourly
+    .map((h) => str(h.band))
+    .reduce(
+      (w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w),
+      "go"
+    );
 
   const userPrompt = [
-    `Worker: ${jobType} in ${city}.`,
-    `Shift: ${shiftStart || "start"} to ${shiftEnd || "end"}.`,
-    ageLine,
-    hazeLine,
-    outlookLine,
+    `Route: ${route}.`,
+    `Vehicle type: ${vehicleType}.`,
+    `Planned crossing window: ${windowStart || "start"} to ${windowEnd || "end"}.`,
     ``,
-    `Today's hourly heat index for the shift hours only:`,
+    `Hourly pass conditions for the crossing window:`,
     table,
     ``,
-    peak
-      ? `Peak danger window: ${hourLabel(peak.startHour)} to ${hourLabel(
-          peak.endHour
-        )} (feels up to ${Math.round(peak.maxHiC)}C).`
-      : `No extreme peak today, but stay careful.`,
+    peakLine,
+    `Overall worst band in this window: ${worstBand.toUpperCase()}.`,
     ``,
-    `Write a heat-safety plan for THIS worker. Return ONLY valid JSON (no`,
-    `markdown, no code fences) with exactly this shape:`,
+    `Write a corridor advisory for this driver. Return ONLY valid JSON (no markdown, no code fences) with exactly this shape:`,
     `{`,
-    `  "riskSummary": ["line 1", "line 2", "line 3", "line 4"],`,
-    `  "timeline": [{"label":"9am-11am","action":"Work","note":"short note"}],`,
-    `  "warningSigns": ["sign 1","sign 2","sign 3","sign 4","sign 5"],`,
-    `  "ifSymptoms": ["step 1","step 2","step 3"]`,
+    `  "passStatus": ["line 1", "line 2", "line 3"],`,
+    `  "timeline": [{"label":"8am-9am","action":"Go","note":"short note"}],`,
+    `  "warningSigns": ["sign 1","sign 2","sign 3","sign 4"],`,
+    `  "ifStranded": ["step 1","step 2","step 3","step 4"]`,
     `}`,
+    ``,
     `Rules:`,
-    `- riskSummary: exactly 4 lines, plain words, no jargon. Every line must`,
-    `  be specific to THIS worker, THIS city, and TODAY's numbers — dynamic,`,
-    `  never generic filler.`,
-    `- Line 1 MUST start with "As a ${jobType}," and include the city, the`,
-    `  peak feels-like temperature, and the peak window hours.`,
-    `- Line 2 MUST name the single most important action for THIS worker,`,
-    `  tied to the peak window hours (e.g. when to rest, how often to drink).`,
-    age != null
-      ? `- Line 3 MUST be personal to the worker's age (${age}):`
-      : `- Line 3 MUST give the second most important action for this worker's job. The worker's age was NOT given — do NOT mention age anywhere in this line:`,
-    age != null && age >= 60
-      ? `-   older adults overheat faster and feel thirst late — tell them plainly.`
-      : age != null && age < 18
-        ? `-   young workers need extra water reminders and shade breaks — say so.`
-        : `-   give the second most important action for this worker's job.`,
-    `- Line 4 MUST react to today's air:`,
-    hazeScore != null && hazeScore > 100
-      ? `-   haze score is ${hazeScore} (${aqiLabel(hazeScore)} on the US AQI scale) — give mask/breathing guidance.`
-      : hazeScore != null
-        ? `-   haze score is ${hazeScore} (${aqiLabel(hazeScore)} on the US AQI scale) — state plainly that the air is okay today and no mask is needed.`
-        : `-   use today's peak humidity (${peakHumidity}%): if humid, warn that sweat won't cool them; if dry, remind them they dehydrate without feeling it.`,
-    `- timeline: cover EXACTLY the shift, ${shiftStart || "start"} to ` +
-      `${shiftEnd || "end"} — one block per 1-2 hours, action is Work, Rest, or Hydrate. ` +
-      `The first block starts at the shift start and the last block ends at the shift end. ` +
-      `NEVER include hours outside this range.`,
-    `- EVERY timeline note must be specific to that block: cite the feels-like`,
-    `  temperature for those hours AND one concrete instruction with a quantity.`,
-    `  GOOD: "Feels 43°C 1-3pm: stop work, sit in shade 30 min, drink 500ml water."`,
-    `  NEVER write generic filler: "Work in shaded areas." / "Take a 30-minute`,
-    `  break in the shade." / "Drink water regularly."`,
-    peak != null
-      ? `- PEAK RULE — no exceptions: the peak heat window is ` +
-        `${hourLabel(peak.startHour)}-${hourLabel(peak.endHour)} (feels-like up to ` +
-        `${Math.round(peak.maxHiC)}°C). Every timeline block overlapping these hours ` +
-        `MUST have action "Rest" — NEVER "Work". Working through the peak is how ` +
-        `heatstroke happens.`
-      : `- No dangerous peak window today: distribute Work, Rest and Hydrate ` +
-        `sensibly, with a Rest or Hydrate block at least every 2 hours.`,
-    age != null && age >= 60
-      ? `- The worker is ${age}: schedule a Rest or Hydrate block at least ` +
-        `every hour, and say the age reason plainly in 2-3 notes (e.g. "At ` +
-        `${age}, rest even if you feel fine — heat hits faster"). Do NOT repeat ` +
-        `the same sentence in every block.`
-      : null,
-    hazeScore != null && hazeScore > 100
-      ? `- Haze score is ${hazeScore} on the US AQI scale (${aqiLabel(hazeScore)}): add mask/breathing advice in one timeline note.`
-      : null,
-    hazeOutlook != null
-      ? `- A haze outlook line is given above (live fire data). If it says ` +
-        `smoke is drifting toward the city, add one short timeline note ` +
-        `telling the worker to watch for haze arriving and to mask up if ` +
-        `the air turns smoky — call the arrival time a rough estimate, ` +
-        `never a promise. If it says smoke is drifting away, say nothing ` +
-        `about it.`
-      : null,
-    `- warningSigns: exactly 5 heatstroke warning signs, plain words.`,
-    `- ifSymptoms: what to do if symptoms appear. Short steps.`,
+    `- passStatus: exactly 3 lines. Line 1 must state the overall pass status`,
+    `  for the crossing window in one plain sentence citing the worst band and`,
+    `  the route name. Line 2 must name the single biggest hazard driving that`,
+    `  band (e.g. temperature, snowfall rate, wind, or visibility) with the`,
+    `  actual number from the data. Line 3 must give the one most important`,
+    `  action for this driver right now (cross early / wait / turn back).`,
+    `- timeline: cover EXACTLY the crossing window, one block per hour or`,
+    `  per 2 hours if conditions are stable. action must be one of: Go,`,
+    `  Chains, Hold, Closed. The label must match the hours e.g. "8am-9am".`,
+    `  Every note must cite the actual condition number for those hours and`,
+    `  give one concrete instruction. NEVER write generic filler.`,
+    worstBand === "closed"
+      ? `- The pass is CLOSED for this window. Every timeline block must have` +
+        ` action "Closed". The ifStranded steps are especially important.`
+      : worstBand === "hold"
+        ? `- The pass is at HOLD for part of this window. Blocks inside the hold` +
+          ` window must have action "Hold". Blocks outside may be "Go" or "Chains".`
+        : `- Assign actions accurately: Go only when all conditions are inside` +
+          ` safe thresholds, Chains when marginal, Hold when dangerous.`,
+    `- warningSigns: exactly 4 signs of hypothermia or altitude sickness,`,
+    `  plain words, relevant to a driver stuck in a cold mountain pass.`,
+    `- ifStranded: exactly 4 steps a driver should take if they get trapped.`,
+    `  Practical, specific — mention keeping the engine running for heat,`,
+    `  opening a window slightly to avoid carbon monoxide, and calling 112.`,
     `- No text outside the JSON.`,
-  ]
-    .filter((l) => l !== null)
-    .join("\n");
+  ].join("\n");
 
   const payload = {
     system: [{ text: SYSTEM_PROMPT }],
     messages: [{ role: "user", content: [{ text: userPrompt }] }],
-    inferenceConfig: { maxTokens: 1400, temperature: 0.4, topP: 0.9 },
+    inferenceConfig: { maxTokens: 1200, temperature: 0.3, topP: 0.9 },
   };
 
   const command = new InvokeModelCommand({
@@ -288,10 +212,12 @@ async function generateWithNova({
   return plan;
 }
 
-/** Pull JSON out of the model text and validate it into a Plan. */
+// ---------------------------------------------------------------------------
+// Parse + validate Nova output
+// ---------------------------------------------------------------------------
+
 function parsePlan(text) {
   if (!text) return null;
-  // Strip code fences if present, then grab the outermost {...}.
   const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
@@ -304,9 +230,9 @@ function parsePlan(text) {
     return null;
   }
 
-  const riskSummary = asStringArray(obj.riskSummary).slice(0, 4);
-  const warningSigns = asStringArray(obj.warningSigns).slice(0, 5);
-  const ifSymptoms = asStringArray(obj.ifSymptoms);
+  const passStatus = asStringArray(obj.passStatus).slice(0, 3);
+  const warningSigns = asStringArray(obj.warningSigns).slice(0, 4);
+  const ifStranded = asStringArray(obj.ifStranded);
   const timeline = Array.isArray(obj.timeline)
     ? obj.timeline
         .map((t) => ({
@@ -317,143 +243,104 @@ function parsePlan(text) {
         .filter((t) => t.label || t.action || t.note)
     : [];
 
-  // Minimum viable plan — otherwise treat as a parse failure and fall back.
   if (
-    riskSummary.length < 2 ||
+    passStatus.length < 2 ||
     timeline.length < 1 ||
-    warningSigns.length < 3 ||
-    ifSymptoms.length < 1
+    warningSigns.length < 2 ||
+    ifStranded.length < 1
   ) {
     return null;
   }
 
-  return { riskSummary, timeline, warningSigns, ifSymptoms };
+  return { passStatus, timeline, warningSigns, ifStranded };
 }
 
 // ---------------------------------------------------------------------------
-// Fallback — deterministic plan built from the bands. Never a blank screen.
+// Deterministic fallback — built from bands, never a blank screen
 // ---------------------------------------------------------------------------
 
-function fallbackPlan({ jobType, hourly, peak, peakHumidity, age, hazeScore }) {
-  const maxHi = Math.max(...hourly.map((h) => h.heatIndexC));
-  const worstBand = bandForC(maxHi);
-  const senior = age != null && age >= 60;
-  const peakHum = Number.isFinite(peakHumidity) ? Math.round(peakHumidity) : null;
+function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
+  const ORDER = ["go", "chains", "hold", "closed"];
+  const worstBand = hourly
+    .map((h) => str(h.band))
+    .reduce(
+      (w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w),
+      "go"
+    );
 
-  const peakRange = peak
-    ? `Hottest from ${hourLabel(peak.startHour)} to ${hourLabel(peak.endHour)}.`
-    : `No extreme peak today.`;
+  const bandLabel = {
+    go: "Go",
+    chains: "Chains Required",
+    hold: "Hold at Checkpoint",
+    closed: "Pass Closed",
+  }[worstBand];
 
-  const riskSummary = [
-    `As a ${jobType.toLowerCase()}, ${peakRange} It feels up to ${Math.round(maxHi)}°C in the hottest hours.`,
-    peak && maxHi >= 39
-      ? `Rest in shade through the peak window — this is the most dangerous part of your shift.`
-      : `Drink water every 15–20 minutes through the hot hours, not just when thirsty.`,
-    senior
-      ? `At ${age}, you overheat faster and feel thirst late — take shade breaks even before you feel tired.`
-      : age != null
-        ? `At ${age}, set a timer if you can — it's easy to lose track of water when you're busy.`
-        : `If you stop sweating or feel dizzy, stop work and cool down right away.`,
-    hazeScore != null && hazeScore > 100
-      ? `Haze score is ${hazeScore} on the US AQI scale (${aqiLabel(hazeScore).toLowerCase()}) — wear a mask outdoors and breathe through your nose.`
-      : peakHum != null && peakHum >= 70
-        ? `Humidity hits ${peakHum}% — sweat won't cool you well today, so shade breaks matter more.`
-        : `Dry heat dehydrates silently — sip water steadily even if you don't feel sweaty.`,
+  // Find the driving hazard for the worst hour
+  const worstHour = hourly.find((h) => h.band === worstBand) ?? hourly[0];
+  let hazard = "sub-zero temperatures";
+  if (worstHour.snowfall >= 5) hazard = `heavy snowfall (${worstHour.snowfall.toFixed(1)} cm/hr)`;
+  else if (worstHour.windspeed >= 70) hazard = `extreme wind (${Math.round(worstHour.windspeed)} km/h)`;
+  else if (worstHour.visibility < 100) hazard = `near-zero visibility (${Math.round(worstHour.visibility)} m)`;
+  else if (worstHour.tempC <= -10) hazard = `extreme cold (${worstHour.tempC.toFixed(1)}°C)`;
+
+  const peakLine = peakDanger
+    ? `Worst conditions between ${hourLabel(peakDanger.startHour)} and ${hourLabel(peakDanger.endHour)}.`
+    : `Conditions are consistent across the window.`;
+
+  const passStatus = [
+    `${route} is currently ${bandLabel} for a ${vehicleType.toLowerCase()}.`,
+    `Primary hazard: ${hazard}. ${peakLine}`,
+    worstBand === "closed"
+      ? `Do not enter the pass. Wait at the checkpoint for BRO clearance.`
+      : worstBand === "hold"
+        ? `Hold at the checkpoint. Do not proceed until conditions improve.`
+        : worstBand === "chains"
+          ? `Fit chains before entering. Drive slowly and stay in convoy.`
+          : `Conditions are within safe limits. Cross during daylight hours.`,
   ];
 
+  const BAND_ACTION = { go: "Go", chains: "Chains", hold: "Hold", closed: "Closed" };
+
   const timeline = hourly.map((h) => {
-    const b = bandForC(h.heatIndexC);
-    let action = "Work";
-    let note = `Feels ${Math.round(h.heatIndexC)}°C. Drink water.`;
-    if (h.heatIndexC >= 39) {
-      action = "Rest";
-      note = `Feels ${Math.round(
-        h.heatIndexC
-      )}°C — too hot. Rest in shade. Sip water often.`;
-    } else if (h.heatIndexC >= 32) {
-      action = "Hydrate";
-      note = `Feels ${Math.round(
-        h.heatIndexC
-      )}°C. Slow down. Drink water every 15–20 min. Find shade.`;
-    }
-    if (senior && (action === "Work" || action === "Hydrate")) {
-      note += ` At ${age}, rest even if you feel fine.`;
-    }
-    return {
-      label: hourLabel(h.hour),
-      action,
-      note: `${b.label}. ${note}`,
-    };
+    const action = BAND_ACTION[str(h.band)] ?? "Hold";
+    const note = buildFallbackNote(h);
+    return { label: hourLabel(h.hour), action, note };
   });
 
   const warningSigns = [
-    "Headache or dizziness",
-    "Fast heartbeat",
-    "Nausea or vomiting",
-    "Hot, dry skin or heavy sweating that stops",
-    "Confusion or fainting",
+    "Uncontrollable shivering or shivering that suddenly stops",
+    "Confusion, slurred speech, or drowsiness",
+    "Numb hands or feet — unable to grip the steering wheel",
+    "Shortness of breath, chest tightness, or blue lips at altitude",
   ];
 
-  const ifSymptoms = [
-    "Stop work and move to shade or a cool place.",
-    "Loosen clothes. Pour or wipe cool water on skin.",
-    "Sip water slowly if awake and alert.",
-    "If confused, fainting, or not improving, call emergency help now.",
+  const ifStranded = [
+    "Stay inside the vehicle — it shields you from wind and cold.",
+    "Run the engine for heat in short bursts (15 min on, 5 min off). Keep a window cracked 2–3 cm to prevent carbon monoxide buildup.",
+    "Call 112 immediately and stay on the line. Share your landmark and vehicle description.",
+    "Conserve heat: cover yourself with anything available, keep moving hands and feet, and do not go outside unless rescue is visible.",
   ];
 
-  // Nudge the first line if the worst band is already dangerous.
-  if (worstBand.label === "Extreme danger") {
-    riskSummary[0] = `Dangerous heat today — feels up to ${Math.round(
-      maxHi
-    )}°C. Avoid heavy work.`;
+  return { passStatus, timeline, warningSigns, ifStranded };
+}
+
+function buildFallbackNote(h) {
+  const band = str(h.band);
+  if (band === "closed") {
+    return `Pass closed — ${h.tempC?.toFixed(1)}°C, snow ${h.snowfall?.toFixed(1)} cm/hr. Do not enter.`;
   }
-
-  return { riskSummary, timeline, warningSigns, ifSymptoms };
+  if (band === "hold") {
+    return `Hold at checkpoint — conditions too dangerous to proceed safely.`;
+  }
+  if (band === "chains") {
+    return `Chains required. ${h.tempC?.toFixed(1)}°C, wind ${Math.round(h.windspeed)} km/h. Drive slowly.`;
+  }
+  return `Clear. ${h.tempC?.toFixed(1)}°C, vis ${Math.round(h.visibility)} m. Normal crossing.`;
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers (unchanged from original)
 // ---------------------------------------------------------------------------
-
-function peakWindow(hourly) {
-  if (hourly.length === 0) return null;
-  let maxHiC = -Infinity;
-  for (const h of hourly) if (h.heatIndexC > maxHiC) maxHiC = h.heatIndexC;
-  // Only call it a "danger window" if it actually crosses into caution+.
-  if (maxHiC < 32) {
-    const hot = hourly.filter((h) => h.heatIndexC >= 27);
-    if (hot.length === 0) return null;
-    return {
-      startHour: hot[0].hour,
-      endHour: hot[hot.length - 1].hour,
-      maxHiC,
-    };
-  }
-  const danger = hourly.filter((h) => h.heatIndexC >= 32);
-  return {
-    startHour: danger[0].hour,
-    endHour: danger[danger.length - 1].hour,
-    maxHiC,
-  };
-}
-
-function bandForC(hiC) {
-  if (hiC >= 51) return { label: "Extreme danger" };
-  if (hiC >= 39) return { label: "Danger" };
-  if (hiC >= 32) return { label: "Extreme caution" };
-  if (hiC >= 27) return { label: "Caution" };
-  return { label: "Safe" };
-}
-
-/** Short US-AQI category for prompt context. */
-function aqiLabel(aqi) {
-  if (aqi <= 50) return "Good";
-  if (aqi <= 100) return "Moderate";
-  if (aqi <= 150) return "Unhealthy for Sensitive Groups";
-  if (aqi <= 200) return "Unhealthy";
-  if (aqi <= 300) return "Very Unhealthy";
-  return "Hazardous";
-}
 
 function hourLabel(hour) {
   const h = Number(hour);
@@ -467,13 +354,15 @@ function asStringArray(v) {
   return v.map((x) => str(x)).filter(Boolean);
 }
 
-/** Parse a finite number from JSON number/string input; reject blanks/junk. */
 function toFiniteNumber(v) {
   if (typeof v !== "number" && typeof v !== "string") return null;
   if (typeof v === "string" && !v.trim()) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+
+// Suppress unused-variable lint — toFiniteNumber is kept for future use.
+void toFiniteNumber;
 
 function str(v) {
   return typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();

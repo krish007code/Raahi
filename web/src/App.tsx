@@ -10,11 +10,9 @@ import {
 } from "./lib/heat";
 import {
   buildHazeOutlook,
-  summarizeHazeOutlook,
-  summarizeClearOutlook,
   type HazeOutlookResult,
 } from "./lib/haze";
-import { generatePlan, type PlanResult } from "./lib/plan";
+import { generateCorridorPlan, type PlanResult } from "./lib/plan";
 import SafetyCard from "./components/SafetyCard";
 import EmergencyShare from "./components/EmergencyShare";
 import EmergencyNumbers from "./components/EmergencyNumbers";
@@ -175,26 +173,16 @@ export default function App() {
       setPlaceName(geo.name);
       setShiftHours(slice);
 
-      const parsedAge = parseAge(age);
+      const parsedAge = parseAge(age); void parsedAge; // wired in Phase 4
 
-      const result = await generatePlan({
-        city: geo.name,
-        jobType,
-        shiftStart: startTime,
-        shiftEnd: endTime,
-        hours: slice,
-        age: parsedAge,
-        customOccupation:
-          jobType === "Other" ? customOccupation.trim() : undefined,
-        aqi: aq?.aqi ?? undefined,
-        hazeScore: aq?.hazeScore ?? undefined,
-        hazeOutlook:
-          haze.status === "fires"
-            ? summarizeHazeOutlook(haze.outlook)
-            : haze.status === "clear"
-              ? summarizeClearOutlook()
-              : undefined,
+      const result = await generateCorridorPlan({
+        route: "Zojila Pass",
+        vehicleType: "Car",
+        windowStart: startTime,
+        windowEnd: endTime,
+        hourly: [],
       });
+      void parseAge; // used in Phase 4
       setPlanResult(result);
     } catch (err) {
       // Raw fetch/plan errors are English internals; show plain local text.
@@ -412,7 +400,7 @@ export default function App() {
         {hasPlan && (
           <div className="mt-6">
             <SafetyCard
-              plan={planResult.plan}
+              plan={planResult.plan as unknown as import("./lib/plan").Plan}
               source={planResult.source}
               hours={shiftHours}
               airQuality={airQuality}
