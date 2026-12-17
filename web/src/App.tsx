@@ -11,6 +11,7 @@ import {
 import { generateCorridorPlan, type PlanResult } from "./lib/plan";
 import PassStrip from "./components/PassStrip";
 import CorridorCard from "./components/CorridorCard";
+import StrandedCheckIn from "./components/StrandedCheckIn";
 import EmergencyShare from "./components/EmergencyShare";
 import EmergencyNumbers from "./components/EmergencyNumbers";
 import {
@@ -318,6 +319,9 @@ export default function App() {
                 source={planResult.source}
                 worstBand={worstBand as PassBand}
               />
+
+              {/* Stranded check-in — always visible once a plan exists */}
+              <StrandedCheckIn />
 
               {/* Emergency share — reused from Phase 1 */}
               <EmergencyShare
