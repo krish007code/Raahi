@@ -100,13 +100,14 @@ export default function NavigationBar({
             setOpen={setLangOpen}
             onLangChange={onLangChange}
           />
-          <a
-            href="/stranded"
+          <button
+            type="button"
+            onClick={() => { window.location.href = "/stranded"; }}
             className="flex items-center gap-1.5 rounded-full border border-heat-danger/40 bg-heat-danger/8 px-5 py-2 font-display text-sm font-semibold text-heat-danger transition-colors hover:bg-heat-danger/15"
           >
             <Siren size={14} strokeWidth={2} aria-hidden />
             Stranded?
-          </a>
+          </button>
         </div>
       </motion.div>
 
@@ -178,13 +179,14 @@ export default function NavigationBar({
                     onLangChange={onLangChange}
                     fullWidth
                   />
-                  <a
-                    href="/stranded"
+                  <button
+                    type="button"
+                    onClick={() => { window.location.href = "/stranded"; }}
                     className="flex w-full items-center justify-center gap-2 rounded-full border border-heat-danger/40 bg-heat-danger/8 py-3 font-display text-sm font-semibold text-heat-danger transition-colors hover:bg-heat-danger/15"
                   >
                     <Siren size={14} strokeWidth={2} aria-hidden />
                     Stranded?
-                  </a>
+                  </button>
                 </div>
               </div>
             </motion.div>
