@@ -162,11 +162,6 @@ export default function App() {
         />
       </div>
 
-      {/* Nav sits outside the z-10 content wrapper so its z-40 is not clipped */}
-      <div className="relative z-50">
-        <SiteNav lang={lang} onLangChange={onLangChange} />
-      </div>
-
       <div className="relative z-10">
         <SiteNav lang={lang} onLangChange={onLangChange} />
         {/* ---- Hero ---- */}
