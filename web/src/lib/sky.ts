@@ -1,61 +1,72 @@
 /**
- * Maps a US AQI value to a CloudShader sky palette.
+ * Maps a pass condition band to a CloudShader sky palette.
  *
- * True to life: haze washes the sky out toward a pale gray-white, it doesn't
- * darken it — so every palette here stays light enough for the panel's dark
- * ink text. `null` (no AQI yet / fetch failed) renders a clear default sky.
+ * Default (no band yet) is a crisp winter mountain sky — icy blue with
+ * bright white clouds. As conditions worsen the sky shifts to match:
+ * Go → clear alpine blue, Chains → overcast steel, Hold → snow-grey,
+ * Closed → whiteout blizzard.
  */
+import type { PassBand } from "./pass";
+
 export type SkyPalette = {
   skyTopColor: string;
   skyBottomColor: string;
   cloudColor: string;
-  /** fewer, thinner clouds as the murk thickens */
   count: number;
+  speed: number;
 };
 
-const CLEAR: SkyPalette = {
-  skyTopColor: "#2f6db3",
-  skyBottomColor: "#8fc3ec",
-  cloudColor: "#fbf8f2",
+/** Default: crisp icy winter mountain sky shown before any advisory loads. */
+const ICE: SkyPalette = {
+  skyTopColor: "#1a4f8a",
+  skyBottomColor: "#a8cfe8",
+  cloudColor: "#f0f6ff",
   count: 5,
+  speed: 0.4,
 };
 
-export function skyForAqi(aqi: number | null | undefined): SkyPalette {
-  if (aqi == null || !Number.isFinite(aqi)) return CLEAR;
-  if (aqi <= 50)
-    return CLEAR; // Good — vivid blue
-  if (aqi <= 100)
-    return {
-      skyTopColor: "#5e8fc0",
-      skyBottomColor: "#b4cfe6",
-      cloudColor: "#f7f4ee",
-      count: 5,
-    }; // Moderate — softer blue
-  if (aqi <= 150)
-    return {
-      skyTopColor: "#8fa3b8",
-      skyBottomColor: "#cfd6d6",
-      cloudColor: "#f1ede6",
-      count: 4,
-    }; // USG — pale blue-gray
-  if (aqi <= 200)
-    return {
-      skyTopColor: "#a09a8e",
-      skyBottomColor: "#d8d2c4",
-      cloudColor: "#e9e2d4",
-      count: 4,
-    }; // Unhealthy — warm gray wash
-  if (aqi <= 300)
-    return {
-      skyTopColor: "#8d867a",
-      skyBottomColor: "#c9c2b2",
-      cloudColor: "#ddd5c3",
-      count: 3,
-    }; // Very Unhealthy — gray-beige murk
-  return {
-    skyTopColor: "#7a7268",
-    skyBottomColor: "#b5aa98",
-    cloudColor: "#d3c9b5",
-    count: 3,
-  }; // Hazardous — heavy gray-tan
+export function skyForPassBand(band: PassBand | null): SkyPalette {
+  if (band == null) return ICE;
+
+  switch (band) {
+    case "go":
+      // Clear alpine blue — good crossing conditions
+      return {
+        skyTopColor: "#1a4f8a",
+        skyBottomColor: "#a8cfe8",
+        cloudColor: "#f0f6ff",
+        count: 5,
+        speed: 0.4,
+      };
+
+    case "chains":
+      // Steel-blue overcast — caution, clouds building
+      return {
+        skyTopColor: "#3d5a78",
+        skyBottomColor: "#b8c8d8",
+        cloudColor: "#e8eef4",
+        count: 5,
+        speed: 0.6,
+      };
+
+    case "hold":
+      // Snow-grey — heavy cloud, snowfall beginning
+      return {
+        skyTopColor: "#4a5260",
+        skyBottomColor: "#c4c8cc",
+        cloudColor: "#e4e8ec",
+        count: 4,
+        speed: 0.8,
+      };
+
+    case "closed":
+      // Whiteout — near-blizzard, sky merges with snow
+      return {
+        skyTopColor: "#6a6e74",
+        skyBottomColor: "#d4d6d8",
+        cloudColor: "#eceef0",
+        count: 3,
+        speed: 1.2,
+      };
+  }
 }
