@@ -2,6 +2,105 @@ import { AlertTriangle, Radio, ShieldCheck } from "lucide-react";
 import { Reveal, RevealGroup, RevealItem } from "../ui/Reveal";
 import { TextRevealInView } from "../ui/text-reveal";
 import { tr, type LangCode } from "../../lib/i18n";
+import { CardStack, type CardStackItem } from "../ui/card-stack";
+
+// ---------------------------------------------------------------------------
+// Our Motive — card stack of real pass incidents
+// ---------------------------------------------------------------------------
+
+const INCIDENTS: CardStackItem[] = [
+  {
+    id: 1,
+    title: "Zojila Pass, J&K",
+    description: "800+ passengers stranded in active snowfall — J&K Police, BRO & SDRF joint rescue.",
+    imageSrc: "/images/zojila-pass.png",
+    href: "https://timesofindia.indiatimes.com/india/jammu-and-kashmir-fresh-snowfall-briefly-halts-traffic-on-sonamarg-zojila-highway/articleshow/104308427.cms",
+    tag: "Our case study",
+    leadTime: "18h early warning",
+  },
+  {
+    id: 2,
+    title: "Rohtang Pass, H.P.",
+    description: "21 people stranded near the pass — rescued by BRO after overnight snowstorm.",
+    imageSrc: "/images/rohtang-pass.png",
+    href: "https://www.hindustantimes.com/india-news/21-stranded-near-rohtang-pass-rescued-by-bro/story-NPe1I6urFm4rB8qVMtf5EL.html",
+    tag: "Himachal Pradesh",
+    leadTime: "Est. 6–10h early",
+  },
+  {
+    id: 3,
+    title: "Baralacha La, Leh",
+    description: "Manali–Leh highway blocked at 4,900 m — BRO deployed snow-clearance machinery.",
+    imageSrc: "/images/baralacha-la.png",
+    href: "https://www.tribuneindia.com/news/himachal/bro-undertakes-snow-clearance-work-at-baralacha-la-on-manali-leh-highway-80680/",
+    tag: "Ladakh",
+    leadTime: "Est. 6–10h early",
+  },
+  {
+    id: 4,
+    title: "Khardung La, Ladakh",
+    description: "Heavy snowfall blocked the world's highest motorable road — traffic suspended.",
+    imageSrc: "/images/khardung-la.png",
+    href: "https://kashmirlife.net/heavy-snowfall-blocks-khardung-la-pass-traffic-suspended-402446/",
+    tag: "Ladakh",
+    leadTime: "Est. 6–10h early",
+  },
+  {
+    id: 5,
+    title: "Nathu La, Sikkim",
+    description: "Snowfall halted the permit process — road closed, travellers turned back.",
+    imageSrc: "/images/nathu-la.png",
+    href: "https://economictimes.indiatimes.com/news/new-updates/nathu-la-permission-process-halted-after-sikkim-snowfall/articleshow/96616373.cms",
+    tag: "Sikkim",
+    leadTime: "Est. 6–10h early",
+  },
+];
+
+export function OurMotive() {
+  return (
+    <section className="mx-auto max-w-6xl px-6 py-20 lg:py-24">
+      <Reveal>
+        <p className="font-display text-xs uppercase tracking-[0.2em] text-ink-soft">
+          Our Motive
+        </p>
+      </Reveal>
+      <Reveal>
+        <TextRevealInView
+          as="h2"
+          per="word"
+          preset="fade-in-blur"
+          className="mt-4 font-display text-[clamp(1.75rem,4.5vw,2.75rem)] leading-[1.05] text-ink"
+        >
+          The same failure, repeated across every Himalayan pass.
+        </TextRevealInView>
+      </Reveal>
+      <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-soft">
+        Zojila is where we started. But the problem — vehicles entering before conditions turn
+        impassable, no shared triage feed, fragmented rescue — happens on every high-altitude
+        corridor. Raahi is built for all of them.
+      </p>
+
+      <div className="mt-12">
+        <CardStack
+          items={INCIDENTS}
+          initialIndex={0}
+          autoAdvance
+          intervalMs={3200}
+          pauseOnHover
+          showDots
+          cardWidth={520}
+          cardHeight={300}
+          spreadDeg={44}
+          overlap={0.46}
+        />
+      </div>
+
+      <p className="mt-6 text-center text-[12px] text-ink-soft">
+        Click any card to read the source article · Drag or use ← → keys to navigate
+      </p>
+    </section>
+  );
+}
 
 /* ---------------- How it works ---------------- */
 

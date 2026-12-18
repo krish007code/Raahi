@@ -30,7 +30,7 @@ import { RaahiPreloader } from "./components/ui/RaahiPreloader";
 import { CloudShader } from "./components/ui/cloud-shader";
 import { TextReveal } from "./components/ui/text-reveal";
 import { SiteNav, CtaBand, SiteFooter } from "./components/site/Site";
-import { HowItWorks, WhyItMatters } from "./components/site/Sections";
+import { HowItWorks, OurMotive, WhyItMatters } from "./components/site/Sections";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -359,6 +359,7 @@ export default function App() {
 
         {/* ---- Content sections ---- */}
         <HowItWorks lang={lang} />
+        <OurMotive />
         <WhyItMatters lang={lang} />
         <CtaBand lang={lang} />
         <SiteFooter lang={lang} />
