@@ -43,9 +43,7 @@ function isIOS(): boolean {
 }
 
 /**
- * Felicia's location idea, implemented honestly: a website can't track a
- * worker in the background, but one tap can send their live GPS position
- * to an emergency contact.
+ * GPS location sharing for emergency use.
  *
  * Default (no VITE_TRACK_URL): no accounts, no stored data — the location
  * never leaves the phone except in the message the worker chooses to send.

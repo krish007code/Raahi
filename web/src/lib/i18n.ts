@@ -113,7 +113,7 @@ export type SiteKey =
   | "ctaTitle" | "footerDesc" | "footerProduct" | "footerDataSafety"
   | "footerWeatherBy" | "footerEmergencyCall" | "footerPrivacy" | "footerTerms"
   | "footerClose" | "footerPrivacyBody" | "footerTermsBody" | "creditDeveloped"
-  | "creditFeliciaRole" | "load1" | "load2" | "load3"
+  | "load1" | "load2" | "load3"
   | "load4" | "load5" | "load6" | "loadingRaahi"
   | "readingWeather" | "emgAriaNumbers" | "emgAriaShare";
 
@@ -251,7 +251,6 @@ const SITE: Record<LangCode, Record<SiteKey, string>> = {
     footerPrivacyBody: "Raahi runs entirely in your browser. There are no accounts and no sign-up. We don't store your route, timing, or any personal data — your inputs are sent once to fetch the weather and generate your advisory, and nothing is kept afterwards.",
     footerTermsBody: "Raahi is a free safety aid, not a guarantee. It reads public weather data and offers general pass-safety guidance. Always use your own judgement, follow official checkpoint instructions, and in an emergency call 112. The app runs in your browser with no account and stores no data.",
     creditDeveloped: "Developed Raahi",
-    creditFeliciaRole: "Senior Manager, AWS Singapore",
     load1: "Reading the pass",
     load2: "Checking snowfall",
     load3: "Tracing the corridor",
@@ -396,7 +395,6 @@ const SITE: Record<LangCode, Record<SiteKey, string>> = {
     footerPrivacyBody: "Raahi पूरी तरह आपके ब्राउज़र में चलता है। कोई खाता नहीं, कोई साइन-अप नहीं। हम आपका रास्ता, समय या कोई निजी डेटा सहेजते नहीं — आपकी जानकारी एक बार मौसम लेने और सलाह बनाने के लिए भेजी जाती है, बाद में कुछ नहीं रखा जाता।",
     footerTermsBody: "Raahi एक मुफ़्त सुरक्षा सहायता है, गारंटी नहीं। यह सार्वजनिक मौसम डेटा पढ़कर दर्रे की सुरक्षा की सामान्य सलाह देता है। हमेशा अपने विवेक का उपयोग करें, चेकपॉइंट के आधिकारिक निर्देश मानें, और आपात स्थिति में 112 पर कॉल करें।",
     creditDeveloped: "Raahi बनाया",
-    creditFeliciaRole: "वरिष्ठ प्रबंधक, AWS Singapore",
     load1: "दर्रा पढ़ रहे हैं",
     load2: "बर्फबारी जाँच रहे हैं",
     load3: "गलियारा ढूंढ रहे हैं",
