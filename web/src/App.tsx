@@ -144,8 +144,6 @@ export default function App() {
   return (
     <div id="top" className="grain relative min-h-full overflow-x-clip">
       <RaahiPreloader lang={lang} />
-
-      {/* Sky background */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0"
@@ -164,8 +162,12 @@ export default function App() {
         />
       </div>
 
-      <div className="relative z-10">
+      {/* Nav sits outside the z-10 content wrapper so its z-40 is not clipped */}
+      <div className="relative z-50">
         <SiteNav lang={lang} onLangChange={onLangChange} />
+      </div>
+
+      <div className="relative z-10">
 
         {/* ---- Hero ---- */}
         <section className="mx-auto max-w-6xl px-6 pt-16 lg:pt-24">
