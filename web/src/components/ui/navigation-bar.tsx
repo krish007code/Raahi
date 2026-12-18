@@ -77,14 +77,14 @@ export default function NavigationBar({
           Raahi
         </a>
 
-        {/* Scroll links — absolutely centred */}
-        <div className="absolute inset-0 flex items-center justify-center gap-1">
+        {/* Scroll links — absolutely centred, pointer-events only on the links themselves */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1">
           {NAV_LINKS.map((link) => (
             <a
               key={link.id}
               href={`#${link.id}`}
               onClick={scrollTo(link.id)}
-              className="rounded-full px-4 py-2 text-[14px] font-medium text-ink-soft transition-colors hover:bg-black/5 hover:text-ink"
+              className="pointer-events-auto rounded-full px-4 py-2 text-[14px] font-medium text-ink-soft transition-colors hover:bg-black/5 hover:text-ink"
             >
               {tr(lang, link.labelKey)}
             </a>
