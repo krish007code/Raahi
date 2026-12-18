@@ -90,7 +90,7 @@ export function CardStack<T extends CardStackItem>({
   showDots = true,
   className,
   onChangeIndex,
-}: CardStackProps<T>) {
+}: Readonly<CardStackProps<T>>) {
   const reduceMotion = useReducedMotion();
   const len = items.length;
   const [active, setActive] = React.useState(() => wrapIndex(initialIndex, len));
@@ -148,12 +148,13 @@ export function CardStack<T extends CardStackItem>({
       onMouseLeave={() => setHovering(false)}
     >
       {/* Stage */}
-      <div
+      <section
+        role="group"
+        aria-label="Pass incident gallery — use arrow keys to navigate"
         className="relative w-full"
         style={{ height: Math.max(380, cardHeight + 80) }}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        aria-label="Pass incident gallery — use arrow keys to navigate"
       >
         {/* Ambient glow matching Raahi's icy palette */}
         <div
@@ -231,7 +232,7 @@ export function CardStack<T extends CardStackItem>({
             })}
           </AnimatePresence>
         </div>
-      </div>
+      </section>
 
       {/* Dots + external link */}
       {showDots && (
@@ -273,7 +274,7 @@ export function CardStack<T extends CardStackItem>({
 // Card face — Raahi palette: dark gradient overlay, ink text
 // ---------------------------------------------------------------------------
 
-function PassCard({ item, active }: { item: CardStackItem; active: boolean }) {
+function PassCard({ item, active }: Readonly<{ item: CardStackItem; active: boolean }>) {
   return (
     <div className="relative h-full w-full">
       {/* Image */}

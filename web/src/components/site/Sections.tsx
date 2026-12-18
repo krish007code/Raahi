@@ -104,7 +104,7 @@ export function OurMotive() {
 
 /* ---------------- How it works ---------------- */
 
-export function HowItWorks({ lang }: { lang: LangCode }) {
+export function HowItWorks({ lang }: Readonly<{ lang: LangCode }>) {
   const steps = [
     { n: "01", title: tr(lang, "how1Title"), copy: tr(lang, "how1Copy") },
     { n: "02", title: tr(lang, "how2Title"), copy: tr(lang, "how2Copy") },
@@ -154,7 +154,7 @@ export function HowItWorks({ lang }: { lang: LangCode }) {
 
 /* ---------------- Why it matters ---------------- */
 
-export function WhyItMatters({ lang }: { lang: LangCode }) {
+export function WhyItMatters({ lang }: Readonly<{ lang: LangCode }>) {
   const cards = [
     {
       icon: AlertTriangle,
