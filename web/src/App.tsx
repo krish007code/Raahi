@@ -9,6 +9,7 @@ import {
   type PassBand,
 } from "./lib/pass";
 import { generateCorridorPlan, type PlanResult } from "./lib/plan";
+import { skyForPassBand } from "./lib/sky";
 import PassStrip from "./components/PassStrip";
 import CorridorCard from "./components/CorridorCard";
 import StrandedCheckIn from "./components/StrandedCheckIn";
@@ -40,13 +41,6 @@ type RouteOption = (typeof ROUTES)[number];
 
 const VEHICLE_TYPES = ["Car", "Truck", "Bus", "SUV / 4WD"] as const;
 type VehicleType = (typeof VEHICLE_TYPES)[number];
-
-// Fixed sky for a cold mountain pass — always a cool blue-grey palette.
-const SKY = {
-  skyTopColor: "#c8d8e8",
-  skyBottomColor: "#e8eff6",
-  cloudColor: "#ffffff",
-};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -90,11 +84,24 @@ export default function App() {
   const [windowHours, setWindowHours] = useState<HourlyPass[]>([]);
   const [planResult, setPlanResult] = useState<PlanResult | null>(null);
 
-  // --- sky background (fixed for mountain pass) ---
+  // ---------------------------------------------------------------------------
+  // Derived (needs to be above effects that reference sky)
+  // ---------------------------------------------------------------------------
+
+  const hasPlan = planResult !== null && windowHours.length > 0;
+  const worstBand = hasPlan ? worstBandInWindow(windowHours) : "go";
+  const sky = skyForPassBand(hasPlan ? worstBand : null);
+  const nowIdx = (() => {
+    const now = new Date().getHours();
+    const idx = windowHours.findIndex((h) => h.hour === now);
+    return idx >= 0 ? idx : 0;
+  })();
+
+  // --- sky background — updates when pass band changes ---
   useEffect(() => {
-    document.body.style.background = `linear-gradient(to bottom, ${SKY.skyTopColor}, ${SKY.skyBottomColor})`;
+    document.body.style.background = `linear-gradient(to bottom, ${sky.skyTopColor}, ${sky.skyBottomColor})`;
     return () => { document.body.style.background = ""; };
-  }, []);
+  }, [sky.skyTopColor, sky.skyBottomColor]);
 
   // ---------------------------------------------------------------------------
   // Submit
@@ -146,18 +153,6 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------------------
-  // Derived
-  // ---------------------------------------------------------------------------
-
-  const hasPlan = planResult !== null && windowHours.length > 0;
-  const worstBand = hasPlan ? worstBandInWindow(windowHours) : "go";
-  const nowIdx = (() => {
-    const now = new Date().getHours();
-    const idx = windowHours.findIndex((h) => h.hour === now);
-    return idx >= 0 ? idx : 0;
-  })();
-
-  // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
 
@@ -170,17 +165,17 @@ export default function App() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0"
         style={{
-          background: `linear-gradient(to bottom, ${SKY.skyTopColor}, ${SKY.skyBottomColor})`,
+          background: `linear-gradient(to bottom, ${sky.skyTopColor}, ${sky.skyBottomColor})`,
         }}
       >
         <CloudShader
           className="absolute inset-0"
-          speed={0.4}
-          count={5}
+          speed={sky.speed}
+          count={sky.count}
           resolutionScale={0.5}
-          cloudColor={SKY.cloudColor}
-          skyTopColor={SKY.skyTopColor}
-          skyBottomColor={SKY.skyBottomColor}
+          cloudColor={sky.cloudColor}
+          skyTopColor={sky.skyTopColor}
+          skyBottomColor={sky.skyBottomColor}
         />
       </div>
 
