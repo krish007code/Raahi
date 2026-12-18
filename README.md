@@ -97,9 +97,9 @@ See [DEPLOY.md](./DEPLOY.md) for the full AWS deployment walkthrough.
 
 ## Validation
 
-The pass condition engine (`web/src/lib/pass.ts`) was tested against five confirmed Zojila Pass closure incidents spanning December 2023 to December 2024, sourced from J&K Police advisories, Greater Kashmir, Tribune India, and ETV Bharat. For each incident, Open-Meteo's historical archive API was used to pull the actual hourly snowfall, temperature, wind speed, and visibility data for Zojila's coordinates (34.26°N, 75.48°E) on the incident date. The engine's `passabilityScore()` function was run against that data with no tuning or adjustment.
+The pass condition engine (`web/src/lib/pass.ts`) was tested against **six** confirmed Zojila Pass closure incidents spanning October 2023 to December 2024, sourced from J&K Police advisories, Greater Kashmir, Tribune India, and ETV Bharat. For each incident, Open-Meteo's historical archive API was used to pull the actual hourly snowfall, temperature, wind speed, and visibility data for Zojila's coordinates (34.26°N, 75.48°E) on the incident date. The engine's `passabilityScore()` function was run against that data with no tuning or adjustment.
 
-Result: **5 out of 5 incidents correctly flagged, with early warnings issued on every one.** The most significant case — the December 12, 2024 stranding of 800+ passengers — would have been flagged CLOSED at midnight, **18 hours before the vehicles were trapped**. The driving variable in all five cases was temperature (−10°C to −22°C at closure time), confirming that the −10°C closed threshold is grounded in real Zojila conditions.
+Result: **6 out of 6 incidents correctly flagged, with early warnings issued on every one.** The most significant case — the December 12, 2024 stranding of 800+ passengers — would have been flagged CLOSED at midnight, **18 hours before the vehicles were trapped**. The driving variable in all six cases was temperature (−3°C to −22°C at closure time), confirming that the temperature thresholds are grounded in real Zojila conditions.
 
 To reproduce: `node benchmark/validate.mjs`
 
@@ -107,6 +107,7 @@ Full threshold justification with sources: [`benchmark/THRESHOLDS.md`](./benchma
 
 | Incident | Date | Engine result | Lead time |
 |---|---|---|---|
+| Fresh snowfall, traffic stopped at 08:13 | 10 Oct 2023 | HOLD | 7 hours early |
 | Police RED status at 07:45 | 23 Dec 2023 | CLOSED | 7 hours early |
 | Full day closure, snow + ice | 10 Feb 2024 | CLOSED | 8 hours early |
 | Temporary closure, cleared next day | 11 Nov 2024 | HOLD | 10 hours early |

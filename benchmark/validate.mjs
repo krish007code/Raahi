@@ -51,6 +51,14 @@ const INCIDENTS = [
     knownClosureHour: 18,
     expectedWorstBand: "hold",
   },
+  {
+    id: 6,
+    date: "2023-10-10",
+    label: "10 Oct 2023 — Traffic stopped at 08:13, fresh snowfall + slippery",
+    source: "District Police Kargil (Twitter/X) + ANI / Times of India",
+    knownClosureHour: 8,
+    expectedWorstBand: "hold",
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -191,6 +199,17 @@ function hourLabel(h) {
   return `${String(h12).padStart(2)}${h < 12 ? "am" : "pm"}`;
 }
 
+function leadTimeLabel(lead) {
+  if (lead > 0) return `${lead} hour(s) BEFORE`;
+  return "AT";
+}
+
+function earlyWarningLabel(result) {
+  if (result.earlyWarning) return "✅ early warning";
+  if (result.firstWarning) return "⚠️  late warning";
+  return "❌ no warning";
+}
+
 function printIncident(incident, hourly, result) {
   console.log(`\n${"─".repeat(72)}`);
   console.log(`Incident ${incident.id}: ${incident.label}`);
@@ -217,9 +236,9 @@ function printIncident(incident, hourly, result) {
 
   if (result.firstWarning) {
     console.log(`First HOLD+ warning: ${hourLabel(result.firstWarning.hour)} (known closure: ${hourLabel(incident.knownClosureHour)})`);
+    const lead = incident.knownClosureHour - result.firstWarning.hour;
     if (result.earlyWarning) {
-      const lead = incident.knownClosureHour - result.firstWarning.hour;
-      console.log(`⏱  Engine warned ${lead > 0 ? lead + " hour(s) BEFORE" : "AT"} the known closure hour.`);
+      console.log(`⏱  Engine warned ${leadTimeLabel(lead)} the known closure hour.`);
     } else {
       console.log(`⚠️  Engine warned AFTER the known closure hour.`);
     }
@@ -232,8 +251,7 @@ function printIncident(incident, hourly, result) {
   }
 
   const pass = result.predicted ? "✅ PASS" : "❌ FAIL";
-  const early = result.earlyWarning ? "✅ early warning" : result.firstWarning ? "⚠️  late warning" : "❌ no warning";
-  console.log(`\nResult: ${pass}  |  ${early}`);
+  console.log(`\nResult: ${pass}  |  ${earlyWarningLabel(result)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -248,17 +266,28 @@ console.log("═".repeat(72));
 let passed = 0;
 let earlyWarnings = 0;
 
-for (const incident of INCIDENTS) {
-  try {
+// Fetch all incidents in parallel, then process sequentially.
+const fetchResults = await Promise.all(
+  INCIDENTS.map(async (incident) => {
     console.log(`\nFetching archive data for ${incident.date}…`);
-    const hourly = await fetchHistoricalPass(incident.date);
-    const result = evaluate(incident, hourly);
-    printIncident(incident, hourly, result);
-    if (result.predicted) passed++;
-    if (result.earlyWarning) earlyWarnings++;
-  } catch (err) {
-    console.error(`\n❌ Failed to fetch data for Incident ${incident.id} (${incident.date}): ${err.message}`);
+    try {
+      const hourly = await fetchHistoricalPass(incident.date);
+      return { incident, hourly, error: null };
+    } catch (err) {
+      return { incident, hourly: null, error: err };
+    }
+  })
+);
+
+for (const { incident, hourly, error } of fetchResults) {
+  if (error || !hourly) {
+    console.error(`\n❌ Failed to fetch data for Incident ${incident.id} (${incident.date}): ${error?.message ?? "unknown error"}`);
+    continue;
   }
+  const result = evaluate(incident, hourly);
+  printIncident(incident, hourly, result);
+  if (result.predicted) passed++;
+  if (result.earlyWarning) earlyWarnings++;
 }
 
 // ---------------------------------------------------------------------------
