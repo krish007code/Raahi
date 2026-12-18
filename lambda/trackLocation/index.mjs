@@ -161,7 +161,15 @@ function safeParseJson(s, fallback) {
 // Handler
 // ---------------------------------------------------------------------------
 
-export const handler = async (event, now = () => Math.floor(Date.now() / 1000)) => {
+export const handler = async (event, contextOrNow) => {
+  // AWS Lambda passes its context object as the second argument, which would
+  // override a default-parameter clock function. Accept either a plain clock
+  // function (used in tests) or the Lambda context object, and fall back to
+  // the real clock in all other cases.
+  const now = typeof contextOrNow === "function"
+    ? contextOrNow
+    : () => Math.floor(Date.now() / 1000);
+
   const method =
     event?.requestContext?.http?.method ?? event?.httpMethod ?? "GET";
 

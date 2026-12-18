@@ -131,7 +131,12 @@ aws lambda create-function --function-name raahi-trackLocation \
   --region us-east-1
 
 aws lambda create-function-url-config --function-name raahi-trackLocation \
-  --auth-type NONE --region us-east-1
+  --auth-type NONE \
+  --region us-east-1
+# Do NOT enable CORS on the Function URL config — index.mjs already sends
+# the correct CORS headers on every response. Enabling it on the Function URL
+# as well causes duplicate Access-Control-Allow-Origin headers which browsers
+# reject with a CORS error.
 aws lambda add-permission --function-name raahi-trackLocation \
   --statement-id public-url --action lambda:InvokeFunctionUrl \
   --principal "*" --function-url-auth-type NONE --region us-east-1
