@@ -306,16 +306,16 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
         <ParamTile
           icon={Snowflake}
           label="Snowfall"
-          value={fmt1(active.snowfall)}
-          unit="cm/hr"
-          sub={active.snowfall >= 5 ? "Heavy — road buried" : active.snowfall >= 2 ? "Significant" : active.snowfall >= 1 ? "Light" : "None"}
+          value={active.snowfall > 0 ? fmt1(active.snowfall) : "None"}
+          unit={active.snowfall > 0 ? "cm/hr" : ""}
+          sub={active.snowfall >= 5 ? "Heavy — road buried" : active.snowfall >= 2 ? "Significant" : active.snowfall >= 1 ? "Light" : "No active snowfall"}
         />
         <ParamTile
           icon={Wind}
           label="Wind"
           value={fmtRound(active.windspeed)}
           unit="km/h"
-          sub={active.windspeed >= 70 ? "Gale — dangerous" : active.windspeed >= 50 ? "Near gale" : active.windspeed >= 30 ? "Strong breeze" : "Calm"}
+          sub={active.windspeed >= 70 ? "Gale — dangerous" : active.windspeed >= 50 ? "Near gale" : active.windspeed >= 30 ? "Strong breeze" : active.windspeed >= 10 ? "Light wind" : "Calm"}
         />
         <ParamTile
           icon={Eye}
