@@ -1,29 +1,36 @@
-import { useState } from "react";
-import { Check, ChevronDown, Globe } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { LANGS, tr, type LangCode } from "@/lib/i18n";
-import {
-  NavigationMenu,
-  NavigationMenuItem,
-  NavigationMenuLink,
-  NavigationMenuList,
-} from "@/components/ui/navigation-menu";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+// Raahi — resizable scroll-aware navbar.
+// Shrinks to a floating pill after 100 px of scroll; expands back at top.
+// Desktop: brand + scroll links + language picker + CTA.
+// Mobile: brand + hamburger → slide-down menu.
+// No new dependencies — framer-motion and lucide-react already installed.
 
-// Navigation links for Raahi — smooth-scroll to page sections.
-const navigationLinks = [
-  { id: "how", labelKey: "navHow" },
-  { id: "why", labelKey: "navWhy" },
-] as const;
+import { useRef, useState } from "react";
+import {
+  AnimatePresence,
+  motion,
+  useMotionValueEvent,
+  useScroll,
+} from "framer-motion";
+import { Check, ChevronDown, Globe, Menu, X } from "lucide-react";
+import { LANGS, tr, type LangCode } from "@/lib/i18n";
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const NAV_LINKS = [
+  { id: "how", labelKey: "navHow" as const },
+  { id: "why", labelKey: "navWhy" as const },
+];
 
 const scrollTo = (id: string) => (e: React.MouseEvent) => {
   e.preventDefault();
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
 };
+
+// ---------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------
 
 export default function NavigationBar({
   lang,
@@ -32,159 +39,259 @@ export default function NavigationBar({
   lang: LangCode;
   onLangChange: (code: LangCode) => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { scrollY } = useScroll();
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+
+  useMotionValueEvent(scrollY, "change", (v) => {
+    setScrolled(v > 100);
+  });
+
   const current = LANGS.find((l) => l.code === lang) ?? LANGS[0];
+
   return (
-    <header className="px-4 md:px-6">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4">
-        {/* Left side */}
-        <div className="flex items-center gap-2">
-          {/* Mobile menu trigger */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                className="group size-8 md:hidden"
-                variant="ghost"
-                size="icon"
-                aria-label={tr(lang, "navOpenMenu")}
-              >
-                <svg
-                  className="pointer-events-none"
-                  width={16}
-                  height={16}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M4 12L20 12"
-                    className="origin-center -translate-y-[7px] transition-all duration-300 ease-[cubic-bezier(.5,.85,.25,1.1)] group-aria-expanded:translate-x-0 group-aria-expanded:translate-y-0 group-aria-expanded:rotate-[315deg]"
-                  />
-                  <path
-                    d="M4 12H20"
-                    className="origin-center transition-all duration-300 ease-[cubic-bezier(.5,.85,.25,1.8)] group-aria-expanded:rotate-45"
-                  />
-                  <path
-                    d="M4 12H20"
-                    className="origin-center translate-y-[7px] transition-all duration-300 ease-[cubic-bezier(.5,.85,.25,1.1)] group-aria-expanded:translate-y-0 group-aria-expanded:rotate-[135deg]"
-                  />
-                </svg>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-36 p-1 md:hidden">
-              <NavigationMenu className="max-w-none *:w-full">
-                <NavigationMenuList className="flex-col items-start gap-0 md:gap-2">
-                  {navigationLinks.map((link) => (
-                    <NavigationMenuItem key={link.id} className="w-full">
-                      <NavigationMenuLink
-                        href={`#${link.id}`}
-                        onClick={scrollTo(link.id)}
-                        className="py-1.5"
-                      >
-                        {tr(lang, link.labelKey)}
-                      </NavigationMenuLink>
-                    </NavigationMenuItem>
-                  ))}
-                </NavigationMenuList>
-              </NavigationMenu>
-            </PopoverContent>
-          </Popover>
-          {/* Brand + desktop nav */}
-          <div className="flex items-center gap-6">
+    <div ref={ref} className="sticky inset-x-0 top-0 z-40 w-full">
+      {/* ── Desktop ── */}
+      <motion.div
+        animate={{
+          backdropFilter: scrolled ? "blur(16px)" : "none",
+          boxShadow: scrolled
+            ? "0 1px 0 rgba(232,223,211,0.6), 0 4px 24px rgba(25,21,18,0.06)"
+            : "none",
+          width: scrolled ? "60%" : "100%",
+          y: scrolled ? 12 : 0,
+          borderRadius: scrolled ? "9999px" : "0px",
+        }}
+        transition={{ type: "spring", stiffness: 240, damping: 48 }}
+        className={[
+          "relative z-50 mx-auto hidden max-w-6xl items-center justify-between px-6 py-3 lg:flex",
+          scrolled
+            ? "border border-line bg-paper/80"
+            : "bg-transparent",
+        ].join(" ")}
+      >
+        {/* Brand */}
+        <a
+          href="#top"
+          onClick={scrollTo("top")}
+          className="font-display text-xl text-ink"
+        >
+          Raahi
+        </a>
+
+        {/* Scroll links */}
+        <div className="absolute inset-0 flex items-center justify-center gap-1">
+          {NAV_LINKS.map((link) => (
             <a
-              href="#top"
-              onClick={scrollTo("top")}
-              className="font-display text-xl text-ink"
+              key={link.id}
+              href={`#${link.id}`}
+              onClick={scrollTo(link.id)}
+              className="rounded-full px-4 py-2 text-[14px] font-medium text-ink-soft transition-colors hover:bg-black/5 hover:text-ink"
             >
-              Raahi
+              {tr(lang, link.labelKey)}
             </a>
-            <NavigationMenu className="max-md:hidden">
-              <NavigationMenuList className="gap-2">
-                {navigationLinks.map((link) => (
-                  <NavigationMenuItem key={link.id}>
-                    <NavigationMenuLink
-                      href={`#${link.id}`}
-                      onClick={scrollTo(link.id)}
-                      className="py-1.5 font-medium text-muted-foreground hover:text-primary"
-                    >
-                      {tr(lang, link.labelKey)}
-                    </NavigationMenuLink>
-                  </NavigationMenuItem>
-                ))}
-              </NavigationMenuList>
-            </NavigationMenu>
-          </div>
+          ))}
         </div>
-        {/* Right side */}
+
+        {/* Right — lang picker + CTA */}
         <div className="flex items-center gap-2">
-          {/* Language picker — globe button, names in their own script. */}
-          <Popover open={langOpen} onOpenChange={setLangOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label={tr(lang, "langLabel")}
-                aria-haspopup="listbox"
-                className="flex items-center gap-1.5 rounded-full border border-line bg-paper/70 py-2 pr-2.5 pl-3 text-sm text-ink backdrop-blur-md transition-colors hover:border-ink focus:border-ink focus:outline-none"
-              >
-                <Globe size={18} strokeWidth={2} className="shrink-0 text-black" aria-hidden />
-                <span className="max-w-[4.75rem] truncate font-medium min-[480px]:max-w-[8rem]">
-                  {current.native}
-                </span>
-                <ChevronDown
-                  size={14}
-                  strokeWidth={2}
-                  aria-hidden
-                  className={`shrink-0 text-black transition-transform duration-200 ${langOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="end"
-              sideOffset={8}
-              className="w-52 rounded-2xl border-line bg-paper/85 p-1.5 shadow-xl backdrop-blur-xl"
-            >
-              <div role="listbox" aria-label={tr(lang, "langLabel")}>
-                {LANGS.map((l) => {
-                  const selected = l.code === lang;
-                  return (
-                    <button
-                      key={l.code}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onClick={() => {
-                        onLangChange(l.code);
-                        setLangOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[15px] text-ink transition-colors hover:bg-black/5 ${
-                        selected ? "bg-black/5 font-semibold" : ""
-                      }`}
-                    >
-                      <span>{l.native}</span>
-                      {selected && (
-                        <Check size={16} strokeWidth={2} className="shrink-0 text-black" aria-hidden />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </PopoverContent>
-          </Popover>
-          <Button
-            asChild
-            size="sm"
-            className="rounded-full bg-ink px-5 font-display text-sm text-paper hover:bg-[#2a241e]"
+          <LangPicker
+            lang={lang}
+            current={current}
+            open={langOpen}
+            setOpen={setLangOpen}
+            onLangChange={onLangChange}
+          />
+          <a
+            href="#app"
+            onClick={scrollTo("app")}
+            className="rounded-full bg-ink px-5 py-2 font-display text-sm text-paper transition-colors hover:bg-[#2a241e]"
           >
-            <a href="#app" onClick={scrollTo("app")}>
-              {tr(lang, "navGetPlan")}
-            </a>
-          </Button>
+            {tr(lang, "navGetPlan")}
+          </a>
         </div>
-      </div>
-    </header>
+      </motion.div>
+
+      {/* ── Mobile ── */}
+      <motion.div
+        animate={{
+          backdropFilter: scrolled ? "blur(16px)" : "none",
+          boxShadow: scrolled
+            ? "0 1px 0 rgba(232,223,211,0.6), 0 4px 24px rgba(25,21,18,0.06)"
+            : "none",
+          width: scrolled ? "92%" : "100%",
+          y: scrolled ? 10 : 0,
+          borderRadius: scrolled ? "16px" : "0px",
+        }}
+        transition={{ type: "spring", stiffness: 240, damping: 48 }}
+        className={[
+          "relative z-50 mx-auto flex flex-col lg:hidden",
+          scrolled ? "border border-line bg-paper/80" : "bg-transparent",
+        ].join(" ")}
+      >
+        {/* Mobile header row */}
+        <div className="flex items-center justify-between px-4 py-3">
+          <a
+            href="#top"
+            onClick={scrollTo("top")}
+            className="font-display text-xl text-ink"
+          >
+            Raahi
+          </a>
+          <button
+            type="button"
+            aria-label={mobileOpen ? "Close menu" : tr(lang, "navOpenMenu")}
+            onClick={() => setMobileOpen((v) => !v)}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper/70 text-ink transition-colors hover:border-ink"
+          >
+            {mobileOpen
+              ? <X size={18} strokeWidth={2} />
+              : <Menu size={18} strokeWidth={2} />}
+          </button>
+        </div>
+
+        {/* Mobile slide-down menu */}
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: "easeOut" }}
+              className="overflow-hidden"
+            >
+              <div className="flex flex-col gap-1 px-4 pb-5 pt-1">
+                {NAV_LINKS.map((link) => (
+                  <a
+                    key={link.id}
+                    href={`#${link.id}`}
+                    onClick={(e) => { scrollTo(link.id)(e); setMobileOpen(false); }}
+                    className="rounded-xl px-4 py-3 text-[15px] font-medium text-ink-soft transition-colors hover:bg-black/5 hover:text-ink"
+                  >
+                    {tr(lang, link.labelKey)}
+                  </a>
+                ))}
+                <div className="mt-2 flex flex-col gap-2">
+                  <LangPicker
+                    lang={lang}
+                    current={current}
+                    open={langOpen}
+                    setOpen={setLangOpen}
+                    onLangChange={onLangChange}
+                    fullWidth
+                  />
+                  <a
+                    href="#app"
+                    onClick={(e) => { scrollTo("app")(e); setMobileOpen(false); }}
+                    className="w-full rounded-full bg-ink py-3 text-center font-display text-sm text-paper transition-colors hover:bg-[#2a241e]"
+                  >
+                    {tr(lang, "navGetPlan")}
+                  </a>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Language picker — shared between desktop + mobile
+// ---------------------------------------------------------------------------
+
+function LangPicker({
+  lang,
+  current,
+  open,
+  setOpen,
+  onLangChange,
+  fullWidth = false,
+}: {
+  lang: LangCode;
+  current: { code: LangCode; native: string };
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  onLangChange: (code: LangCode) => void;
+  fullWidth?: boolean;
+}) {
+  return (
+    <div className={`relative ${fullWidth ? "w-full" : ""}`}>
+      <button
+        type="button"
+        aria-label={tr(lang, "langLabel")}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={[
+          "flex items-center gap-1.5 rounded-full border border-line bg-paper/70",
+          "py-2 pr-2.5 pl-3 text-sm text-ink backdrop-blur-md",
+          "transition-colors hover:border-ink focus:border-ink focus:outline-none",
+          fullWidth ? "w-full justify-between" : "",
+        ].join(" ")}
+      >
+        <Globe size={16} strokeWidth={2} className="shrink-0 text-ink" aria-hidden />
+        <span className="truncate font-medium">{current.native}</span>
+        <ChevronDown
+          size={14}
+          strokeWidth={2}
+          aria-hidden
+          className={`shrink-0 text-ink transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            {/* Click-away backdrop */}
+            <div
+              className="fixed inset-0 z-10"
+              onClick={() => setOpen(false)}
+              aria-hidden
+            />
+            <motion.div
+              initial={{ opacity: 0, y: -6, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.97 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+              className={[
+                "absolute z-20 mt-2 rounded-2xl border border-line",
+                "bg-paper/95 p-1.5 shadow-xl backdrop-blur-xl",
+                fullWidth ? "left-0 right-0" : "right-0 w-44",
+              ].join(" ")}
+              role="listbox"
+              aria-label={tr(lang, "langLabel")}
+            >
+              {LANGS.map((l) => {
+                const selected = l.code === lang;
+                return (
+                  <button
+                    key={l.code}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => { onLangChange(l.code); setOpen(false); }}
+                    className={[
+                      "flex w-full items-center justify-between gap-2 rounded-xl",
+                      "px-3 py-2.5 text-left text-[14px] text-ink",
+                      "transition-colors hover:bg-black/5",
+                      selected ? "bg-black/5 font-semibold" : "",
+                    ].join(" ")}
+                  >
+                    <span>{l.native}</span>
+                    {selected && (
+                      <Check size={14} strokeWidth={2.5} className="shrink-0 text-ink" aria-hidden />
+                    )}
+                  </button>
+                );
+              })}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
