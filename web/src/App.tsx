@@ -4,16 +4,16 @@ import {
   fetchHourlyPass,
   hoursInWindow,
   peakDangerWindow,
-  ZOJILA_COORDS,
   type HourlyPass,
   type PassBand,
 } from "./lib/pass";
 import { generateCorridorPlan, type PlanResult } from "./lib/plan";
-import PassStrip from "./components/PassStrip";
+import { type PassRoute } from "./lib/routes";
+import { skyForPassBand } from "./lib/sky";
+import RouteField from "./components/RouteField";
+import TimePicker from "./components/TimePicker";
+import PassImageStrip from "./components/PassImageStrip";
 import CorridorCard from "./components/CorridorCard";
-import StrandedCheckIn from "./components/StrandedCheckIn";
-import EmergencyShare from "./components/EmergencyShare";
-import EmergencyNumbers from "./components/EmergencyNumbers";
 import {
   detectLanguage,
   hasSavedLanguage,
@@ -22,7 +22,7 @@ import {
   type LangCode,
 } from "./lib/i18n";
 import { RaahiButton as Button } from "./components/ui/RaahiButton";
-import { FieldRow, SelectField, TimeField } from "./components/ui/Field";
+import { SelectField } from "./components/ui/Field";
 import { spring } from "./components/ui/motion";
 import { WeatherCycler } from "./components/ui/HeatPanelSkeleton";
 import { RaahiPreloader } from "./components/ui/RaahiPreloader";
@@ -35,24 +35,9 @@ import { HowItWorks, WhyItMatters } from "./components/site/Sections";
 // Constants
 // ---------------------------------------------------------------------------
 
-const ROUTES = ["Zojila Pass"] as const;
-type RouteOption = (typeof ROUTES)[number];
-
 const VEHICLE_TYPES = ["Car", "Truck", "Bus", "SUV / 4WD"] as const;
 type VehicleType = (typeof VEHICLE_TYPES)[number];
 
-// Fixed sky for a cold mountain pass — always a cool blue-grey palette.
-const SKY = {
-  skyTopColor: "#c8d8e8",
-  skyBottomColor: "#e8eff6",
-  cloudColor: "#ffffff",
-};
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Derive the worst PassBand across a set of hourly entries. */
 function worstBandInWindow(hours: HourlyPass[]): PassBand {
   const ORDER: PassBand[] = ["go", "chains", "hold", "closed"];
   return hours.reduce<PassBand>(
@@ -67,14 +52,15 @@ function worstBandInWindow(hours: HourlyPass[]): PassBand {
 
 export default function App() {
   // --- form state ---
-  const [route, setRoute] = useState<RouteOption>("Zojila Pass");
-  const [vehicleType, setVehicleType] = useState<VehicleType>("Car");
-  const [windowStart, setWindowStart] = useState("08:00");
-  const [windowEnd, setWindowEnd] = useState("13:00");
+  const [routeInput, setRouteInput]       = useState("");
+  const [confirmedRoute, setConfirmedRoute] = useState<PassRoute | null>(null);
+  const [vehicleType, setVehicleType]     = useState<VehicleType>("Car");
+  const [windowStart, setWindowStart]     = useState("08:00");
+  const [windowEnd, setWindowEnd]         = useState("13:00");
 
   // --- language ---
   const [lang, setLang] = useState<LangCode>(detectLanguage);
-  const [langIsAuto, setLangIsAuto] = useState(() => !hasSavedLanguage());
+  const [, setLangIsAuto] = useState(() => !hasSavedLanguage());
   const onLangChange = (code: LangCode) => {
     setLang(code);
     setLangIsAuto(false);
@@ -85,16 +71,21 @@ export default function App() {
   }, [lang]);
 
   // --- async state ---
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading]         = useState(false);
+  const [error, setError]             = useState<string | null>(null);
   const [windowHours, setWindowHours] = useState<HourlyPass[]>([]);
-  const [planResult, setPlanResult] = useState<PlanResult | null>(null);
+  const [planResult, setPlanResult]   = useState<PlanResult | null>(null);
 
-  // --- sky background (fixed for mountain pass) ---
+  // --- derived ---
+  const hasPlan   = planResult !== null && windowHours.length > 0;
+  const worstBand = hasPlan ? worstBandInWindow(windowHours) : "go";
+  const sky       = skyForPassBand(hasPlan ? worstBand : null);
+
+  // --- sky background ---
   useEffect(() => {
-    document.body.style.background = `linear-gradient(to bottom, ${SKY.skyTopColor}, ${SKY.skyBottomColor})`;
+    document.body.style.background = `linear-gradient(to bottom, ${sky.skyTopColor}, ${sky.skyBottomColor})`;
     return () => { document.body.style.background = ""; };
-  }, []);
+  }, [sky.skyTopColor, sky.skyBottomColor]);
 
   // ---------------------------------------------------------------------------
   // Submit
@@ -105,29 +96,30 @@ export default function App() {
     setError(null);
     setWindowHours([]);
     setPlanResult(null);
+
+    if (!confirmedRoute) {
+      setError("Please select a valid mountain pass from the suggestions.");
+      return;
+    }
+
     setLoading(true);
-
     try {
-      // Fetch all 24 hours for Zojila (only route for now).
-      const coords = ZOJILA_COORDS;
-      const allHours = await fetchHourlyPass(coords.lat, coords.lon);
-
+      const allHours = await fetchHourlyPass(confirmedRoute.lat, confirmedRoute.lon);
       const startHour = Number(windowStart.slice(0, 2));
-      const endHour = Number(windowEnd.slice(0, 2));
-      const slice = hoursInWindow(allHours, startHour, endHour);
+      const endHour   = Number(windowEnd.slice(0, 2));
+      const slice     = hoursInWindow(allHours, startHour, endHour);
 
       if (slice.length === 0) {
-        setError("No forecast hours fall inside that crossing window.");
+        setError("No forecast hours fall inside that crossing window. Try a wider window.");
         setLoading(false);
         return;
       }
 
       setWindowHours(slice);
 
-      const peak = peakDangerWindow(slice);
-
+      const peak   = peakDangerWindow(slice);
       const result = await generateCorridorPlan({
-        route,
+        route: confirmedRoute.name,
         vehicleType,
         windowStart,
         windowEnd,
@@ -146,18 +138,6 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------------------
-  // Derived
-  // ---------------------------------------------------------------------------
-
-  const hasPlan = planResult !== null && windowHours.length > 0;
-  const worstBand = hasPlan ? worstBandInWindow(windowHours) : "go";
-  const nowIdx = (() => {
-    const now = new Date().getHours();
-    const idx = windowHours.findIndex((h) => h.hour === now);
-    return idx >= 0 ? idx : 0;
-  })();
-
-  // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
 
@@ -170,17 +150,17 @@ export default function App() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0"
         style={{
-          background: `linear-gradient(to bottom, ${SKY.skyTopColor}, ${SKY.skyBottomColor})`,
+          background: `linear-gradient(to bottom, ${sky.skyTopColor}, ${sky.skyBottomColor})`,
         }}
       >
         <CloudShader
           className="absolute inset-0"
-          speed={0.4}
-          count={5}
+          speed={sky.speed}
+          count={sky.count}
           resolutionScale={0.5}
-          cloudColor={SKY.cloudColor}
-          skyTopColor={SKY.skyTopColor}
-          skyBottomColor={SKY.skyBottomColor}
+          cloudColor={sky.cloudColor}
+          skyTopColor={sky.skyTopColor}
+          skyBottomColor={sky.skyBottomColor}
         />
       </div>
 
@@ -217,12 +197,12 @@ export default function App() {
                 onSubmit={onSubmit}
                 className="mt-8 flex flex-col gap-5"
               >
-                {/* Route — only Zojila for now, more in future */}
-                <SelectField
-                  label="Pass / Route"
-                  value={route}
-                  onChange={(v) => setRoute(v as RouteOption)}
-                  options={ROUTES.map((r) => ({ value: r, label: r }))}
+                {/* Route search with fuzzy match */}
+                <RouteField
+                  value={routeInput}
+                  onChange={setRouteInput}
+                  onRouteSelect={setConfirmedRoute}
+                  confirmedRoute={confirmedRoute}
                 />
 
                 {/* Vehicle type */}
@@ -233,27 +213,27 @@ export default function App() {
                   options={VEHICLE_TYPES.map((v) => ({ value: v, label: v }))}
                 />
 
-                {/* Crossing window */}
-                <FieldRow>
-                  <TimeField
-                    label="Planned entry time"
+                {/* Crossing window — wheel pickers side by side */}
+                <div className="grid grid-cols-2 gap-4">
+                  <TimePicker
+                    label="Planned entry"
                     value={windowStart}
                     onChange={setWindowStart}
                   />
-                  <TimeField
-                    label="Expected exit time"
+                  <TimePicker
+                    label="Expected exit"
                     value={windowEnd}
                     onChange={setWindowEnd}
                   />
-                </FieldRow>
+                </div>
 
-                <p className="-mt-3 text-[12px] leading-snug text-ink-soft">
-                  Enter the time you plan to enter the pass and when you expect to reach the other side.
+                <p className="-mt-2 text-[12px] leading-snug text-ink-soft">
+                  Scroll the wheels to set the hours you plan to enter and exit the pass.
                 </p>
 
                 <div className="pt-1">
                   <Button type="submit" disabled={loading}>
-                    {loading ? tr(lang, "formLoading") : "Get pass advisory"}
+                    {loading ? tr(lang, "formLoading") : "Get advisory"}
                   </Button>
                 </div>
               </form>
@@ -276,7 +256,7 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Loading spinner */}
+          {/* Loading */}
           <AnimatePresence>
             {loading && (
               <motion.div
@@ -293,13 +273,13 @@ export default function App() {
           </AnimatePresence>
 
           {/* Context line */}
-          {hasPlan && (
+          {hasPlan && confirmedRoute && (
             <motion.p
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               className="mt-14 font-display text-sm text-ink-soft"
             >
-              {route}
+              {confirmedRoute.name}
               <span className="px-2 text-line">/</span>
               {vehicleType}
               <span className="px-2 text-line">/</span>
@@ -308,34 +288,19 @@ export default function App() {
           )}
 
           {/* Results */}
-          {hasPlan && planResult && (
+          {hasPlan && planResult && confirmedRoute && (
             <div className="mt-6 flex flex-col gap-6">
-              {/* Hourly pass-condition strip */}
-              <PassStrip hours={windowHours} nowIdx={nowIdx} />
+              {/* Image strip with hour scrubber — replaces PassStrip */}
+              <PassImageStrip
+                hours={windowHours}
+                routeName={confirmedRoute.name}
+              />
 
-              {/* Corridor advisory card */}
+              {/* Corridor advisory card — warningSigns + ifStranded removed per Phase 7 spec */}
               <CorridorCard
                 plan={planResult.plan}
                 source={planResult.source}
                 worstBand={worstBand as PassBand}
-              />
-
-              {/* Stranded check-in — always visible once a plan exists */}
-              <StrandedCheckIn />
-
-              {/* Emergency share — reused from Phase 1 */}
-              <EmergencyShare
-                cityName={route}
-                jobType="driver"
-                lang={lang}
-              />
-
-              <EmergencyNumbers
-                key={route}
-                placeName={route}
-                lang={lang}
-                langIsAuto={langIsAuto}
-                onLangChange={onLangChange}
               />
             </div>
           )}
