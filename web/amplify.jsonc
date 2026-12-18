@@ -1,9 +1,0 @@
-{
-  "rewrites": [
-    {
-      "source": "/^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|json|map|png|svg|ttf|txt|webp|woff|woff2|xml)$)([^.]+$)/",
-      "target": "/index.html",
-      "status": 200
-    }
-  ]
-}
