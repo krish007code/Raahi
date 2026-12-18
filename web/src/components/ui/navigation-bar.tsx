@@ -1,8 +1,7 @@
 // Raahi — resizable scroll-aware navbar.
-// Shrinks to a floating pill after 100 px of scroll; expands back at top.
-// Desktop: brand + scroll links + language picker + CTA.
+// Shrinks to a floating pill after 100 px of scroll.
+// Desktop: brand + scroll links + lang picker + Stranded? button.
 // Mobile: brand + hamburger → slide-down menu.
-// No new dependencies — framer-motion and lucide-react already installed.
 
 import { useRef, useState } from "react";
 import {
@@ -11,7 +10,7 @@ import {
   useMotionValueEvent,
   useScroll,
 } from "framer-motion";
-import { Check, ChevronDown, Globe, Menu, X } from "lucide-react";
+import { Check, ChevronDown, Globe, Menu, Siren, X } from "lucide-react";
 import { LANGS, tr, type LangCode } from "@/lib/i18n";
 
 // ---------------------------------------------------------------------------
@@ -35,24 +34,23 @@ const scrollTo = (id: string) => (e: React.MouseEvent) => {
 export default function NavigationBar({
   lang,
   onLangChange,
-}: {
+}: Readonly<{
   lang: LangCode;
   onLangChange: (code: LangCode) => void;
-}) {
+}>) {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
 
-  useMotionValueEvent(scrollY, "change", (v) => {
-    setScrolled(v > 100);
-  });
+  useMotionValueEvent(scrollY, "change", (v) => setScrolled(v > 100));
 
   const current = LANGS.find((l) => l.code === lang) ?? LANGS[0];
 
   return (
     <div ref={ref} className="sticky inset-x-0 top-0 z-40 w-full">
+
       {/* ── Desktop ── */}
       <motion.div
         animate={{
@@ -60,16 +58,14 @@ export default function NavigationBar({
           boxShadow: scrolled
             ? "0 1px 0 rgba(232,223,211,0.6), 0 4px 24px rgba(25,21,18,0.06)"
             : "none",
-          width: scrolled ? "60%" : "100%",
-          y: scrolled ? 12 : 0,
+          width:        scrolled ? "60%" : "100%",
+          y:            scrolled ? 12    : 0,
           borderRadius: scrolled ? "9999px" : "0px",
         }}
         transition={{ type: "spring", stiffness: 240, damping: 48 }}
         className={[
           "relative z-50 mx-auto hidden max-w-6xl items-center justify-between px-6 py-3 lg:flex",
-          scrolled
-            ? "border border-line bg-paper/80"
-            : "bg-transparent",
+          scrolled ? "border border-line bg-paper/80" : "bg-transparent",
         ].join(" ")}
       >
         {/* Brand */}
@@ -81,7 +77,7 @@ export default function NavigationBar({
           Raahi
         </a>
 
-        {/* Scroll links */}
+        {/* Scroll links — absolutely centred */}
         <div className="absolute inset-0 flex items-center justify-center gap-1">
           {NAV_LINKS.map((link) => (
             <a
@@ -95,7 +91,7 @@ export default function NavigationBar({
           ))}
         </div>
 
-        {/* Right — lang picker + CTA */}
+        {/* Right — lang picker + Stranded button */}
         <div className="flex items-center gap-2">
           <LangPicker
             lang={lang}
@@ -105,11 +101,11 @@ export default function NavigationBar({
             onLangChange={onLangChange}
           />
           <a
-            href="#app"
-            onClick={scrollTo("app")}
-            className="rounded-full bg-ink px-5 py-2 font-display text-sm text-paper transition-colors hover:bg-[#2a241e]"
+            href="/stranded"
+            className="flex items-center gap-1.5 rounded-full border border-heat-danger/40 bg-heat-danger/8 px-5 py-2 font-display text-sm font-semibold text-heat-danger transition-colors hover:bg-heat-danger/15"
           >
-            {tr(lang, "navGetPlan")}
+            <Siren size={14} strokeWidth={2} aria-hidden />
+            Stranded?
           </a>
         </div>
       </motion.div>
@@ -121,8 +117,8 @@ export default function NavigationBar({
           boxShadow: scrolled
             ? "0 1px 0 rgba(232,223,211,0.6), 0 4px 24px rgba(25,21,18,0.06)"
             : "none",
-          width: scrolled ? "92%" : "100%",
-          y: scrolled ? 10 : 0,
+          width:        scrolled ? "92%" : "100%",
+          y:            scrolled ? 10    : 0,
           borderRadius: scrolled ? "16px" : "0px",
         }}
         transition={{ type: "spring", stiffness: 240, damping: 48 }}
@@ -183,11 +179,11 @@ export default function NavigationBar({
                     fullWidth
                   />
                   <a
-                    href="#app"
-                    onClick={(e) => { scrollTo("app")(e); setMobileOpen(false); }}
-                    className="w-full rounded-full bg-ink py-3 text-center font-display text-sm text-paper transition-colors hover:bg-[#2a241e]"
+                    href="/stranded"
+                    className="flex w-full items-center justify-center gap-2 rounded-full border border-heat-danger/40 bg-heat-danger/8 py-3 font-display text-sm font-semibold text-heat-danger transition-colors hover:bg-heat-danger/15"
                   >
-                    {tr(lang, "navGetPlan")}
+                    <Siren size={14} strokeWidth={2} aria-hidden />
+                    Stranded?
                   </a>
                 </div>
               </div>
@@ -200,7 +196,7 @@ export default function NavigationBar({
 }
 
 // ---------------------------------------------------------------------------
-// Language picker — shared between desktop + mobile
+// Language picker
 // ---------------------------------------------------------------------------
 
 function LangPicker({
@@ -210,14 +206,14 @@ function LangPicker({
   setOpen,
   onLangChange,
   fullWidth = false,
-}: {
+}: Readonly<{
   lang: LangCode;
   current: { code: LangCode; native: string };
   open: boolean;
   setOpen: (v: boolean) => void;
   onLangChange: (code: LangCode) => void;
   fullWidth?: boolean;
-}) {
+}>) {
   return (
     <div className={`relative ${fullWidth ? "w-full" : ""}`}>
       <button
@@ -246,7 +242,6 @@ function LangPicker({
       <AnimatePresence>
         {open && (
           <>
-            {/* Click-away backdrop */}
             <div
               className="fixed inset-0 z-10"
               onClick={() => setOpen(false)}
