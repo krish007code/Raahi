@@ -121,7 +121,7 @@ aws iam create-role --role-name raahi-trackLocation-role \
 aws iam attach-role-policy --role-name raahi-trackLocation-role \
   --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
 aws iam put-role-policy --role-name raahi-trackLocation-role --policy-name table-rw \
-  --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:PutItem","dynamodb:GetItem","dynamodb:DeleteItem"],"Resource":"arn:aws:dynamodb:us-east-1:*:table/raahi-track-location"}]}'
+  --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:PutItem","dynamodb:GetItem","dynamodb:DeleteItem","dynamodb:Scan"],"Resource":"arn:aws:dynamodb:us-east-1:*:table/raahi-track-location"}]}'
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 aws lambda create-function --function-name raahi-trackLocation \
