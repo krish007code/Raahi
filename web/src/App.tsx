@@ -168,7 +168,7 @@ export default function App() {
       </div>
 
       <div className="relative z-10">
-
+        <SiteNav lang={lang} onLangChange={onLangChange} />
         {/* ---- Hero ---- */}
         <section className="mx-auto max-w-6xl px-6 pt-16 lg:pt-24">
           <div className="max-w-2xl">
