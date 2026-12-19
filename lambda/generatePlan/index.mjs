@@ -226,7 +226,7 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
   const decoded = JSON.parse(new TextDecoder().decode(out.body));
   const text    = decoded?.output?.message?.content?.[0]?.text ?? "";
 
-  const plan = parsePlan(text, worstBand);
+  const plan = parsePlan(text, worstBand, hourly);
   if (!plan) throw new Error("Could not parse a valid plan from Nova output");
   return plan;
 }
@@ -235,7 +235,7 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
 // Parse + validate Nova output — clamp actions against worst band
 // ---------------------------------------------------------------------------
 
-function parsePlan(text, worstBand = "go") {
+function parsePlan(text, worstBand = "go", hourly = []) {
   if (!text) return null;
   const cleaned = text.replace(/```json/gi, "").replaceAll("```", "").trim();
   const start = cleaned.indexOf("{");
@@ -252,10 +252,13 @@ function parsePlan(text, worstBand = "go") {
 
   const timeline = Array.isArray(obj.timeline)
     ? obj.timeline
-        .map((t) => {
-          const rawAction  = str(t?.action).toLowerCase();
-          // Clamp: Nova must never downgrade a closed/hold window to Go.
-          const safeAction = clampAction(rawAction, worstBand);
+        .map((t, idx) => {
+          const rawAction = str(t?.action).toLowerCase();
+          // Clamp per-hour: Nova must not output a band SAFER than what the
+          // hourly data shows for that specific block. Use the hourly band
+          // at the matching index rather than the window worst-band.
+          const hourlyBand = str(hourly[idx]?.band ?? hourly[Math.min(idx, hourly.length - 1)]?.band).toLowerCase();
+          const safeAction = clampAction(rawAction, hourlyBand);
           const label      = str(t?.label);
           const displayAction = BAND_ACTION[safeAction] ?? "Closed";
           return { label, action: displayAction, note: str(t?.note) };
