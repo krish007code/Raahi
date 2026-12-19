@@ -21,6 +21,14 @@
   --color-d-hot: #ea580c;
   --color-d-danger: #dc2626;
 
+  /* heat-* aliases — required by toneClasses, CorridorCard, RescueDashboard,
+     StrandedCheckIn, PassStrip, RouteField, App error dot */
+  --color-heat-safe:    #15803d;
+  --color-heat-caution: #ca8a04;
+  --color-heat-hot:     #ea580c;
+  --color-heat-danger:  #dc2626;
+  --color-heat-extreme: #7c3aed;
+
   /* shadcn theme tokens, mapped to Sola's exact palette */
   --color-background: #faf6f0;
   --color-foreground: #191512;

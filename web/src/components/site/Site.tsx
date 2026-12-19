@@ -39,13 +39,21 @@ export function CtaBand({ lang }: { lang: LangCode }) {
         >
           {tr(lang, "ctaTitle")}
         </TextRevealInView>
-        <a
-          href="#app"
-          onClick={SCROLL("app")}
-          className="shrink-0 rounded-full bg-ink px-7 py-4 font-display text-base text-paper transition-colors hover:bg-[#2a241e]"
-        >
-          {tr(lang, "navGetPlan")}
-        </a>
+        <div className="flex shrink-0 flex-col items-end gap-3 sm:flex-row sm:items-center">
+          <a
+            href="#app"
+            onClick={SCROLL("app")}
+            className="rounded-full bg-ink px-7 py-4 font-display text-base text-paper transition-colors hover:bg-[#2a241e]"
+          >
+            Get advisory
+          </a>
+          <a
+            href="/rescue"
+            className="rounded-full border border-line bg-paper/70 px-7 py-4 font-display text-base text-ink backdrop-blur-md transition-colors hover:border-ink"
+          >
+            Are you a rescue team? →
+          </a>
+        </div>
       </div>
     </section>
   );

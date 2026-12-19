@@ -171,7 +171,7 @@ export default function WheelPicker({
     <div
       aria-label={label}
       className={cn(
-        "relative flex select-none justify-center rounded-2xl border border-zinc-200 bg-white px-3 dark:border-zinc-800 dark:bg-zinc-950",
+        "relative flex select-none justify-center rounded-2xl border border-white/40 bg-white/15 px-3 backdrop-blur-md",
         className
       )}
       role="group"
@@ -179,7 +179,7 @@ export default function WheelPicker({
       {/* The selection band, shared by every column. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-2 top-1/2 -translate-y-1/2 rounded-lg bg-zinc-100 dark:bg-zinc-800/70"
+        className="pointer-events-none absolute inset-x-2 top-1/2 -translate-y-1/2 rounded-lg bg-white/30 backdrop-blur-sm"
         style={{ height: ITEM_HEIGHT }}
       />
       {/* Hairline ticks either side of the band, like a ruler's pointer. */}
@@ -512,14 +512,14 @@ function WheelColumnView({
         <Drum
           drum={drum}
           optionAt={optionAt}
-          rowClassName="text-zinc-400 dark:text-zinc-500"
+          rowClassName="text-ink/40"
           rows={rows}
         />
         <Drum
           clip
           drum={drum}
           optionAt={optionAt}
-          rowClassName="font-medium text-zinc-900 dark:text-zinc-50"
+          rowClassName="font-medium text-ink"
           rows={rows}
         />
       </div>
