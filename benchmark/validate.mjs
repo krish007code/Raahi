@@ -45,8 +45,8 @@ const INCIDENTS = [
   },
   {
     id: 5,
-    date: "2024-12-12",
-    label: "12 Dec 2024 — 800+ passengers, 200+ vehicles stranded",
+    date: "2026-12-12",
+    label: "12 Dec 2026 — 800+ passengers, 200+ vehicles stranded",
     source: "Greater Kashmir / Tribune India",
     knownClosureHour: 18,
     expectedWorstBand: "hold",

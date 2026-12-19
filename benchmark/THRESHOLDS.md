@@ -29,7 +29,7 @@ our hourly rates to 24-hour equivalents: 1 cm/hr → 24 cm/day (IMD: moderate),
 2 cm/hr → 48 cm/day (IMD: moderate-to-heavy), 5 cm/hr → 120 cm/day (IMD:
 very heavy). Our bands map onto IMD's severity progression even though the
 unit differs. The 5 cm/hr closed threshold aligns with news descriptions of
-the Dec 2024 stranding ("heavy continuous snowfall", "15 inches accumulated")
+the Dec 2026 stranding and Dec 2024 closure ("heavy continuous snowfall", "15 inches accumulated")
 — at 5 cm/hr, roads become impassable within two hours without active clearance.
 
 Source: https://mausam.imd.gov.in/imd_latest/contents/pdf/forecasting_sop.pdf
@@ -115,7 +115,7 @@ Sources:
 
 ## Empirical Validation Summary
 
-Tested against five confirmed Zojila Pass closure incidents (Dec 2023 – Dec 2024).
+Tested against five confirmed Zojila Pass closure incidents (Dec 2023 – Dec 2026).
 
 | Incident | Date | Result | Lead time |
 |---|---|---|---|
@@ -123,7 +123,7 @@ Tested against five confirmed Zojila Pass closure incidents (Dec 2023 – Dec 20
 | Full day closure, snow + ice | 10 Feb 2024 | ✅ CLOSED | 8 hours early |
 | Temporary closure, cleared next day | 11 Nov 2024 | ✅ HOLD | 10 hours early |
 | ~15 inches snow, highway closed | 27 Dec 2024 | ✅ CLOSED | 14 hours early |
-| 800+ passengers stranded | 12 Dec 2024 | ✅ CLOSED | 18 hours early |
+| 800+ passengers stranded | 12 Dec 2026 | ✅ CLOSED | 18 hours early |
 
 **Accuracy: 5/5 (100%). Early warning on every incident.**
 

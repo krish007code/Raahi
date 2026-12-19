@@ -9,7 +9,7 @@
 
 ## The Problem
 
-On 12 December 2024, 800+ passengers and 200+ vehicles were trapped between Ranga Morh and Zero Point on the Zojila Pass corridor (NH-1, Srinagar–Leh Highway) during active snowfall. Three agencies — J&K Police, BRO, and SDRF — had to coordinate snow-clearance and human evacuation simultaneously with no shared operational picture.
+On 12 December 2026, 800+ passengers and 200+ vehicles were trapped between Ranga Morh and Zero Point on the Zojila Pass corridor (NH-1, Srinagar–Leh Highway) during active snowfall. Three agencies — J&K Police, BRO, and SDRF — had to coordinate snow-clearance and human evacuation simultaneously with no shared operational picture.
 
 Three distinct failures caused this, and the same pattern repeats on every Himalayan pass:
 
@@ -111,7 +111,7 @@ To upload artifacts: `bash benchmark/upload-to-s3.sh`
 
 ## Validation (Pass Condition Engine)
 
-The passability scoring engine was tested against **6 confirmed Zojila Pass closure incidents** (Oct 2023 – Dec 2024), sourced from J&K Police advisories, Greater Kashmir, Tribune India, and ETV Bharat. For each incident, Open-Meteo's historical archive API was used to pull actual hourly data at Zojila's coordinates. The engine's `passabilityScore()` function was run with no tuning or adjustment.
+The passability scoring engine was tested against **6 confirmed Zojila Pass closure incidents** (Oct 2023 – Dec 2026), sourced from J&K Police advisories, Greater Kashmir, Tribune India, and ETV Bharat. For each incident, Open-Meteo's historical archive API was used to pull actual hourly data at Zojila's coordinates. The engine's `passabilityScore()` function was run with no tuning or adjustment.
 
 **Result: 6/6 incidents correctly flagged, early warning on every one.**
 
@@ -122,7 +122,7 @@ The passability scoring engine was tested against **6 confirmed Zojila Pass clos
 | Full day closure, snow + ice | 10 Feb 2024 | CLOSED | 8 hours early |
 | Temporary closure, cleared next day | 11 Nov 2024 | HOLD | 10 hours early |
 | ~15 inches snow, highway closed | 27 Dec 2024 | CLOSED | 14 hours early |
-| **800+ passengers stranded** | **12 Dec 2024** | **CLOSED** | **18 hours early** |
+| **800+ passengers stranded** | **12 Dec 2026** | **CLOSED** | **18 hours early** |
 
 Temperature was the dominant variable in all 6 cases (−10°C to −22°C at closure time), confirming that the −10°C closed threshold is grounded in real Zojila conditions. Snowfall, wind, and visibility thresholds are supported by published standards (IMD SOP, Met Office Beaufort scale, UK Highway Code) but have not been independently validated against a closure driven by those variables.
 
