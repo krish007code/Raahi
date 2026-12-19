@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useState } from "react";
+import { LoadingCuboid } from "./LoadingCuboid";
 import { tr, type LangCode } from "../../lib/i18n";
 
 /* ------------------------------------------------------------------ */
@@ -19,47 +19,21 @@ export function WeatherCycler({
   compact?: boolean;
   lang?: LangCode;
 }) {
-  const WORDS = WORD_KEYS.map((k) => tr(lang, k));
   const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setIndex((i) => (i + 1) % WORDS.length);
-    }, intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
+  const next = (index + 1) % WORD_KEYS.length;
 
   return (
     <div
-      className={
-        compact
-          ? "relative flex h-6 w-full items-center overflow-hidden"
-          : "relative mt-2 flex h-[clamp(4rem,12vw,7rem)] w-full items-center justify-center overflow-hidden"
-      }
+      className={compact ? "loading-cuboid-compact relative flex h-6 w-full items-center overflow-hidden" : "mt-2 w-full"}
       aria-label={tr(lang, "readingWeather")}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
-          key={index}
-          className="absolute flex items-center gap-2 font-display text-ink-soft"
-          style={
-            compact
-              ? { fontSize: "0.875rem" }
-              : { fontSize: "clamp(2rem, 6.5vw, 3.75rem)" }
-          }
-          aria-hidden={false}
-          initial={{ y: 14, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: -18, opacity: 0 }}
-          transition={{ duration: 0.22, ease: "easeOut" }}
-        >
-          <span
-            className={`shrink-0 rounded-full bg-ink-soft ${compact ? "h-1.5 w-1.5" : "h-2.5 w-2.5"}`}
-            aria-hidden="true"
-          />
-          {WORDS[index]}…
-        </motion.div>
-      </AnimatePresence>
+      <LoadingCuboid
+        key={index}
+        current={`${tr(lang, WORD_KEYS[index])}…`}
+        next={`${tr(lang, WORD_KEYS[next])}…`}
+        duration={intervalMs}
+        onTurn={() => setIndex(next)}
+      />
     </div>
   );
 }
