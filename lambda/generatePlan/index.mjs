@@ -2,32 +2,23 @@
 //
 // Request (POST JSON):
 //   {
-//     route: string,          // e.g. "Zojila Pass"
-//     vehicleType: string,    // "Car" | "Truck" | "Bus"
-//     windowStart: string,    // "08:00"
-//     windowEnd:   string,    // "13:00"
-//     hourly: [               // from pass.ts fetchHourlyPass()
-//       { hour, tempC, snowfall, windspeed, visibility, precipitation, band }
+//     route: string,
+//     vehicleType: string,
+//     windowStart: string,   // "08:00"
+//     windowEnd:   string,   // "13:00"
+//     hourly: [              // from pass.ts — max 48 items
+//       { hour, tempC, tempCWN3?, snowfall, windspeed, visibility,
+//         band, confidence?, refreezeRisk?, snowfall24h?, blowingSnow? }
 //     ],
-//     peakDanger?: {          // from pass.ts peakDangerWindow() — optional
-//       startHour, endHour, worstBand
-//     }
+//     peakDanger?: { startHour, endHour, worstBand }
 //   }
 //
 // Response (200 JSON):
 //   { plan: CorridorPlan, source: "ai" | "fallback" }
 //
-// CorridorPlan shape:
-//   {
-//     passStatus: string[3],      // 3-line hero summary of current pass status
-//     timeline: [{ label, action, note }],  // hour-by-hour crossing strip
-//     warningSigns: string[4],    // hypothermia / altitude signs
-//     ifStranded: string[]        // what to do if trapped
-//   }
-//
-// Nova never guesses the weather — the computed hourly pass table is passed in
-// and injected into the prompt. On any Bedrock error we return a deterministic
-// fallback so the UI never shows a blank screen.
+// CorridorPlan:
+//   { passStatus: string[3], timeline: [{label,action,note}],
+//     warningSigns: string[4], ifStranded: string[4] }
 
 import {
   BedrockRuntimeClient,
@@ -35,15 +26,15 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 
 const MODEL_ID = "amazon.nova-lite-v1:0";
-const REGION = process.env.AWS_REGION || "us-east-1";
-const bedrock = new BedrockRuntimeClient({ region: REGION });
+const REGION   = process.env.AWS_REGION || "us-east-1";
+const bedrock  = new BedrockRuntimeClient({ region: REGION });
 
 const CORS = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin":  "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Access-Control-Max-Age": "86400",
-  "Content-Type": "application/json",
+  "Access-Control-Max-Age":       "86400",
+  "Content-Type":                 "application/json",
 };
 
 const SYSTEM_PROMPT =
@@ -51,56 +42,74 @@ const SYSTEM_PROMPT =
   "in the Himalayas. Write in simple, short sentences. Plain language. No jargon. " +
   "Base all advice strictly on the hourly data provided — never invent conditions.";
 
+// Valid timeline actions (lowercase for normalisation).
+const VALID_ACTIONS = new Set(["go", "chains", "hold", "closed"]);
+const ORDER = ["go", "chains", "hold", "closed"];
+
 // ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
 
 export const handler = async (event) => {
-  const method =
-    event?.requestContext?.http?.method ?? event?.httpMethod ?? "POST";
+  const method = event?.requestContext?.http?.method ?? event?.httpMethod ?? "POST";
 
-  if (method === "OPTIONS") {
-    return { statusCode: 200, headers: CORS, body: "" };
-  }
+  if (method === "OPTIONS") return { statusCode: 200, headers: CORS, body: "" };
 
-  let input = {};
+  // Decode body — handle base64 encoding.
+  const raw = event?.isBase64Encoded
+    ? Buffer.from(event.body ?? "", "base64").toString("utf8")
+    : event?.body ?? "";
+
+  let input;
   try {
-    input = event?.body ? JSON.parse(event.body) : {};
+    input = raw ? JSON.parse(raw) : {};
   } catch {
     return resp(400, { error: "Invalid JSON body" });
   }
 
-  const route = str(input.route) || "Zojila Pass";
+  // Guard against JSON.parse("null") / "123" / arrays.
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return resp(400, { error: "Request body must be a JSON object." });
+  }
+
+  const route       = str(input.route)       || "Zojila Pass";
   const vehicleType = str(input.vehicleType) || "vehicle";
   const windowStart = str(input.windowStart) || "";
-  const windowEnd = str(input.windowEnd) || "";
-  const hourly = Array.isArray(input.hourly) ? input.hourly : [];
-  // peakDanger is pre-computed by the frontend using peakDangerWindow()
-  const peakDanger =
-    input.peakDanger &&
-    typeof input.peakDanger === "object" &&
-    typeof input.peakDanger.startHour === "number"
-      ? input.peakDanger
-      : null;
+  const windowEnd   = str(input.windowEnd)   || "";
+
+  // Accept up to 48 valid hourly objects; silently drop non-objects.
+  const rawHourly = Array.isArray(input.hourly) ? input.hourly : [];
+  const hourly = rawHourly
+    .filter((h) => h && typeof h === "object" && !Array.isArray(h))
+    .slice(0, 48);
 
   if (hourly.length === 0) {
     return resp(400, { error: "No hourly pass data provided." });
   }
 
+  // Validate peakDanger shape.
+  const pd = input.peakDanger;
+  const peakDanger =
+    pd &&
+    typeof pd === "object" &&
+    toFiniteNumber(pd.startHour) !== null &&
+    toFiniteNumber(pd.endHour)   !== null &&
+    str(pd.worstBand)
+      ? { startHour: toFiniteNumber(pd.startHour), endHour: toFiniteNumber(pd.endHour), worstBand: str(pd.worstBand).toLowerCase() }
+      : null;
+
   try {
-    const plan = await generateWithNova({
-      route,
-      vehicleType,
-      windowStart,
-      windowEnd,
-      hourly,
-      peakDanger,
-    });
+    const plan = await generateWithNova({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger });
     return resp(200, { plan, source: "ai" });
   } catch (err) {
     console.error("Bedrock/plan generation failed, using fallback:", err);
-    const plan = fallbackPlan({ route, vehicleType, hourly, peakDanger });
-    return resp(200, { plan, source: "fallback" });
+    try {
+      const plan = fallbackPlan({ route, vehicleType, hourly, peakDanger });
+      return resp(200, { plan, source: "fallback" });
+    } catch (fallbackErr) {
+      console.error("Fallback also failed:", fallbackErr);
+      return resp(500, { error: "Could not generate advisory." });
+    }
   }
 };
 
@@ -108,64 +117,49 @@ export const handler = async (event) => {
 // Nova Lite — corridor advisory prompt
 // ---------------------------------------------------------------------------
 
-async function generateWithNova({
-  route,
-  vehicleType,
-  windowStart,
-  windowEnd,
-  hourly,
-  peakDanger,
-}) {
-  // Build the hourly table with multi-model and physics fields.
-  const table = hourly
-    .map((h) => {
-      const band = str(h.band).toUpperCase();
-      const conf = h.confidence === "low" ? " ⚠low-confidence" : h.confidence === "single" ? " (ECMWF only)" : "";
-      const flags = [
-        h.refreezeRisk ? "REFREEZE" : null,
-        h.blowingSnow  ? "BLOWING-SNOW" : null,
-      ].filter(Boolean).join(",");
-      return (
-        `${hourLabel(h.hour)}: ${h.tempC?.toFixed(1)}°C blended` +
-        (h.tempCWN3 != null ? ` (WN3:${h.tempCWN3.toFixed(1)}°C)` : "") +
-        `, snow ${h.snowfall?.toFixed(2)} cm/hr worst-case` +
-        `, wind ${Math.round(h.windspeed)} km/h` +
-        `, vis ${Math.round(h.visibility)} m — ${band}${conf}` +
-        (flags ? ` [${flags}]` : "")
-      );
-    })
-    .join("\n");
+async function generateWithNova({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger }) {
+  // Build hourly table with multi-model and physics fields.
+  const table = hourly.map((h) => {
+    const band  = str(h.band).toLowerCase();
+    const bandU = band.toUpperCase();
+    const tempC  = safeNum(h.tempC,  0);
+    const tempWN = safeNum(h.tempCWN3, null);
+    const snow   = safeNum(h.snowfall, 0);
+    const wind   = safeNum(h.windspeed, 0);
+    const vis    = safeNum(h.visibility, 9999);
 
-  // Summarise physics hazards for the window.
+    const conf  = h.confidence === "low" ? " ⚠low-confidence" : h.confidence === "single" ? " (ECMWF only)" : "";
+    const flags = [h.refreezeRisk ? "REFREEZE" : null, h.blowingSnow ? "BLOWING-SNOW" : null].filter(Boolean).join(",");
+
+    return (
+      `${hourLabel(h.hour)}: ${tempC.toFixed(1)}°C blended` +
+      (tempWN !== null ? ` (WN3:${tempWN.toFixed(1)}°C)` : "") +
+      `, snow ${snow.toFixed(2)} cm/hr, wind ${Math.round(wind)} km/h` +
+      `, vis ${Math.round(vis)} m — ${bandU}${conf}` +
+      (flags ? ` [${flags}]` : "")
+    );
+  }).join("\n");
+
+  // Physics hazard summaries.
   const refreezeHours = hourly.filter((h) => h.refreezeRisk).map((h) => hourLabel(h.hour));
   const blowingHours  = hourly.filter((h) => h.blowingSnow).map((h) => hourLabel(h.hour));
   const lowConfHours  = hourly.filter((h) => h.confidence === "low").map((h) => hourLabel(h.hour));
-  const maxSnow24h    = Math.max(0, ...hourly.map((h) => h.snowfall24h ?? 0));
+  const maxSnow24h    = Math.max(0, ...hourly.map((h) => safeNum(h.snowfall24h, 0)));
 
   const hazardLines = [
-    refreezeHours.length > 0
-      ? `Refreeze risk (melt→black-ice) at: ${refreezeHours.join(", ")}.`
-      : null,
-    blowingHours.length > 0
-      ? `Blowing snow (whiteout without active fall) at: ${blowingHours.join(", ")}.`
-      : null,
-    lowConfHours.length > 0
-      ? `ECMWF and WeatherNext 3 disagree at: ${lowConfHours.join(", ")} — genuine forecast uncertainty, lean conservative.`
-      : null,
-    maxSnow24h >= 3
-      ? `24h accumulated snow: up to ${maxSnow24h.toFixed(1)} cm on the road surface.`
-      : null,
+    refreezeHours.length > 0 ? `Refreeze risk (black ice) at: ${refreezeHours.join(", ")}.` : null,
+    blowingHours.length  > 0 ? `Blowing snow (whiteout without active fall) at: ${blowingHours.join(", ")}.` : null,
+    lowConfHours.length  > 0 ? `ECMWF and WeatherNext 3 disagree at: ${lowConfHours.join(", ")} — lean conservative.` : null,
+    maxSnow24h >= 3 ? `24h accumulated snow: up to ${maxSnow24h.toFixed(1)} cm on the road surface.` : null,
   ].filter(Boolean).join("\n");
 
-  const peakLine = peakDanger
-    ? `Worst window: ${hourLabel(peakDanger.startHour)} to ` +
-      `${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
-    : `No severe danger window in this crossing slot.`;
-
-  const ORDER = ["go", "chains", "hold", "closed"];
   const worstBand = hourly
-    .map((h) => str(h.band))
+    .map((h) => str(h.band).toLowerCase())
     .reduce((w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w), "go");
+
+  const peakLine = peakDanger
+    ? `Worst window: ${hourLabel(peakDanger.startHour)} to ${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
+    : `No severe danger window in this crossing slot.`;
 
   const userPrompt = [
     `Route: ${route}.`,
@@ -188,137 +182,120 @@ async function generateWithNova({
     `}`,
     ``,
     `Rules:`,
-    `- passStatus: exactly 3 lines. Line 1 must state the overall pass status`,
-    `  for the crossing window in one plain sentence citing the worst band and`,
-    `  the route name. Line 2 must name the single biggest hazard driving that`,
-    `  band (e.g. temperature, snowfall rate, wind, or visibility) with the`,
-    `  actual number from the data. Line 3 must give the one most important`,
-    `  action for this driver right now (cross early / wait / turn back).`,
-    `- timeline: cover EXACTLY the crossing window, one block per hour or`,
-    `  per 2 hours if conditions are stable. action must be one of: Go,`,
-    `  Chains, Hold, Closed. The label must match the hours e.g. "8am-9am".`,
-    `  Every note must cite the actual condition number for those hours and`,
-    `  give one concrete instruction. NEVER write generic filler.`,
+    `- passStatus: exactly 3 lines. Line 1: overall pass status (worst band + route name). Line 2: single biggest hazard with its number. Line 3: one action (cross / wait / turn back).`,
+    `- timeline: cover EXACTLY the crossing window, one block per 1-2 hours. action must be one of: Go, Chains, Hold, Closed. Every note must cite the actual numbers. NEVER generic filler.`,
     worstBand === "closed"
-      ? `- The pass is CLOSED for this window. Every timeline block must have` +
-        ` action "Closed". The ifStranded steps are especially important.`
+      ? `- Pass CLOSED: every timeline block must have action "Closed".`
       : worstBand === "hold"
-        ? `- The pass is at HOLD for part of this window. Blocks inside the hold` +
-          ` window must have action "Hold". Blocks outside may be "Go" or "Chains".`
-        : `- Assign actions accurately: Go only when all conditions are inside` +
-          ` safe thresholds, Chains when marginal, Hold when dangerous.`,
-    `- warningSigns: exactly 4 signs of hypothermia or altitude sickness,`,
-    `  plain words, relevant to a driver stuck in a cold mountain pass.`,
-    `- ifStranded: exactly 4 steps a driver should take if they get trapped.`,
-    `  Practical, specific — mention keeping the engine running for heat,`,
-    `  opening a window slightly to avoid carbon monoxide, and calling 112.`,
-    refreezeHours.length > 0
-      ? `- REFREEZE flagged at ${refreezeHours.join(", ")}: mention black ice risk in the timeline note for those hours.`
-      : null,
-    blowingHours.length > 0
-      ? `- BLOWING SNOW flagged at ${blowingHours.join(", ")}: mention whiteout risk even without active snowfall.`
-      : null,
-    lowConfHours.length > 0
-      ? `- Models disagree at ${lowConfHours.join(", ")}: add one note saying forecast uncertainty is high and to treat conditions as worse than the band suggests.`
-      : null,
-    maxSnow24h >= 3
-      ? `- 24h snow load is ${maxSnow24h.toFixed(1)} cm: mention surface accumulation in at least one timeline note.`
-      : null,
+        ? `- Pass at HOLD for part of this window: blocks in the hold window must have action "Hold".`
+        : `- Assign actions accurately: Go only when all conditions are within safe thresholds.`,
+    `- warningSigns: exactly 4 signs of hypothermia or altitude sickness, plain words.`,
+    `- ifStranded: exactly 4 steps. Include: (1) stay in vehicle, (2) run engine in bursts with window cracked AND clear snow from exhaust pipe before starting, (3) call 112, (4) conserve warmth.`,
+    refreezeHours.length > 0 ? `- REFREEZE at ${refreezeHours.join(", ")}: mention black ice in those timeline notes.` : null,
+    blowingHours.length  > 0 ? `- BLOWING SNOW at ${blowingHours.join(", ")}: mention whiteout risk even without snowfall.` : null,
+    lowConfHours.length  > 0 ? `- Models disagree at ${lowConfHours.join(", ")}: one note must say forecast uncertainty is high.` : null,
+    maxSnow24h >= 3 ? `- 24h snow load is ${maxSnow24h.toFixed(1)} cm: mention surface accumulation in one note.` : null,
     `- No text outside the JSON.`,
-  ].join("\n");
-
-  const payload = {
-    system: [{ text: SYSTEM_PROMPT }],
-    messages: [{ role: "user", content: [{ text: userPrompt }] }],
-    inferenceConfig: { maxTokens: 1200, temperature: 0.3, topP: 0.9 },
-  };
+  ].filter((l) => l !== null).join("\n");
 
   const command = new InvokeModelCommand({
     modelId: MODEL_ID,
     contentType: "application/json",
     accept: "application/json",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      system: [{ text: SYSTEM_PROMPT }],
+      messages: [{ role: "user", content: [{ text: userPrompt }] }],
+      inferenceConfig: { maxTokens: 1200, temperature: 0.3, topP: 0.9 },
+    }),
   });
 
-  const out = await bedrock.send(command);
+  const out     = await bedrock.send(command);
   const decoded = JSON.parse(new TextDecoder().decode(out.body));
-  const text = decoded?.output?.message?.content?.[0]?.text ?? "";
+  const text    = decoded?.output?.message?.content?.[0]?.text ?? "";
 
-  const plan = parsePlan(text);
+  const plan = parsePlan(text, worstBand);
   if (!plan) throw new Error("Could not parse a valid plan from Nova output");
   return plan;
 }
 
 // ---------------------------------------------------------------------------
-// Parse + validate Nova output
+// Parse + validate Nova output — clamp actions against worst band
 // ---------------------------------------------------------------------------
 
-function parsePlan(text) {
+function parsePlan(text, worstBand = "go") {
   if (!text) return null;
   const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
   const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
+  const end   = cleaned.lastIndexOf("}");
   if (start === -1 || end === -1 || end <= start) return null;
 
   let obj;
-  try {
-    obj = JSON.parse(cleaned.slice(start, end + 1));
-  } catch {
-    return null;
-  }
+  try { obj = JSON.parse(cleaned.slice(start, end + 1)); }
+  catch { return null; }
 
-  const passStatus = asStringArray(obj.passStatus).slice(0, 3);
+  const passStatus   = asStringArray(obj.passStatus).slice(0, 3);
   const warningSigns = asStringArray(obj.warningSigns).slice(0, 4);
-  const ifStranded = asStringArray(obj.ifStranded);
+  const ifStranded   = asStringArray(obj.ifStranded).slice(0, 4);
+
   const timeline = Array.isArray(obj.timeline)
     ? obj.timeline
-        .map((t) => ({
-          label: str(t?.label),
-          action: str(t?.action),
-          note: str(t?.note),
-        }))
+        .map((t) => {
+          const rawAction  = str(t?.action).toLowerCase();
+          // Clamp: Nova must never downgrade a closed/hold window to Go.
+          const safeAction = clampAction(rawAction, worstBand);
+          const label      = str(t?.label);
+          const displayAction =
+            safeAction === "go"     ? "Go"     :
+            safeAction === "chains" ? "Chains" :
+            safeAction === "hold"   ? "Hold"   : "Closed";
+          return { label, action: displayAction, note: str(t?.note) };
+        })
         .filter((t) => t.label || t.action || t.note)
     : [];
 
-  if (
-    passStatus.length < 2 ||
-    timeline.length < 1 ||
-    warningSigns.length < 2 ||
-    ifStranded.length < 1
-  ) {
+  if (passStatus.length < 2 || timeline.length < 1 || warningSigns.length < 2 || ifStranded.length < 1) {
     return null;
   }
 
   return { passStatus, timeline, warningSigns, ifStranded };
 }
 
+/** Never let an AI-generated action be safer than the worst band for the window. */
+function clampAction(action, worstBand) {
+  const a = VALID_ACTIONS.has(action) ? action : "hold";
+  const w = VALID_ACTIONS.has(worstBand) ? worstBand : "go";
+  return ORDER.indexOf(a) >= ORDER.indexOf(w) ? a : w;
+}
+
 // ---------------------------------------------------------------------------
-// Deterministic fallback — built from bands, never a blank screen
+// Deterministic fallback
 // ---------------------------------------------------------------------------
 
 function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
-  const ORDER = ["go", "chains", "hold", "closed"];
   const worstBand = hourly
-    .map((h) => str(h.band))
-    .reduce(
-      (w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w),
-      "go"
-    );
+    .map((h) => str(h.band).toLowerCase())
+    .reduce((w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w), "go");
 
-  const bandLabel = {
-    go: "Go",
-    chains: "Chains Required",
-    hold: "Hold at Checkpoint",
-    closed: "Pass Closed",
-  }[worstBand];
+  const bandLabel = { go: "Go", chains: "Chains Required", hold: "Hold at Checkpoint", closed: "Pass Closed" }[worstBand] ?? "Hold at Checkpoint";
 
-  // Find the driving hazard for the worst hour
-  const worstHour = hourly.find((h) => h.band === worstBand) ?? hourly[0];
-  let hazard = "sub-zero temperatures";
-  if (worstHour.snowfall >= 5) hazard = `heavy snowfall (${worstHour.snowfall.toFixed(1)} cm/hr)`;
-  else if (worstHour.windspeed >= 70) hazard = `extreme wind (${Math.round(worstHour.windspeed)} km/h)`;
-  else if (worstHour.visibility < 100) hazard = `near-zero visibility (${Math.round(worstHour.visibility)} m)`;
-  else if (worstHour.tempC <= -10) hazard = `extreme cold (${worstHour.tempC.toFixed(1)}°C)`;
+  const worstHour = hourly.find((h) => str(h.band).toLowerCase() === worstBand) ?? hourly[0];
+  const wTemp  = safeNum(worstHour.tempC, 0);
+  const wSnow  = safeNum(worstHour.snowfall, 0);
+  const wWind  = safeNum(worstHour.windspeed, 0);
+  const wVis   = safeNum(worstHour.visibility, 9999);
+
+  let hazard;
+  if      (wSnow >= 5)   hazard = `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  else if (wWind >= 70)  hazard = `extreme wind (${Math.round(wWind)} km/h)`;
+  else if (wVis  < 100)  hazard = `near-zero visibility (${Math.round(wVis)} m)`;
+  else if (wTemp <= -10) hazard = `extreme cold (${wTemp.toFixed(1)}°C)`;
+  else if (wSnow >= 2)   hazard = `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  else if (wWind >= 50)  hazard = `strong wind (${Math.round(wWind)} km/h)`;
+  else if (wTemp <= -6)  hazard = `very cold temperatures (${wTemp.toFixed(1)}°C)`;
+  else if (wSnow >= 1)   hazard = `light snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  else if (wWind >= 30)  hazard = `moderate wind (${Math.round(wWind)} km/h)`;
+  else if (wTemp <= -3)  hazard = `icy conditions (${wTemp.toFixed(1)}°C)`;
+  else                   hazard = `marginal conditions`;
 
   const peakLine = peakDanger
     ? `Worst conditions between ${hourLabel(peakDanger.startHour)} and ${hourLabel(peakDanger.endHour)}.`
@@ -327,20 +304,18 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
   const passStatus = [
     `${route} is currently ${bandLabel} for a ${vehicleType.toLowerCase()}.`,
     `Primary hazard: ${hazard}. ${peakLine}`,
-    worstBand === "closed"
-      ? `Do not enter the pass. Wait at the checkpoint for BRO clearance.`
-      : worstBand === "hold"
-        ? `Hold at the checkpoint. Do not proceed until conditions improve.`
-        : worstBand === "chains"
-          ? `Fit chains before entering. Drive slowly and stay in convoy.`
-          : `Conditions are within safe limits. Cross during daylight hours.`,
+    worstBand === "closed" ? `Do not enter the pass. Wait at the checkpoint for BRO clearance.`
+    : worstBand === "hold" ? `Hold at the checkpoint. Do not proceed until conditions improve.`
+    : worstBand === "chains" ? `Fit chains before entering. Drive slowly and stay in convoy.`
+    : `Conditions are within safe limits. Cross during daylight hours.`,
   ];
 
   const BAND_ACTION = { go: "Go", chains: "Chains", hold: "Hold", closed: "Closed" };
 
   const timeline = hourly.map((h) => {
-    const action = BAND_ACTION[str(h.band)] ?? "Hold";
-    const note = buildFallbackNote(h);
+    const band   = str(h.band).toLowerCase();
+    const action = BAND_ACTION[band] ?? "Hold";
+    const note   = buildFallbackNote(h);
     return { label: hourLabel(h.hour), action, note };
   });
 
@@ -353,42 +328,55 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
 
   const ifStranded = [
     "Stay inside the vehicle — it shields you from wind and cold.",
-    "Run the engine for heat in short bursts (15 min on, 5 min off). Keep a window cracked 2–3 cm to prevent carbon monoxide buildup.",
+    "Before starting the engine, clear snow away from the exhaust pipe. Then run the engine in short bursts (15 min on, 5 min off) with a window cracked 2–3 cm to prevent carbon monoxide buildup.",
     "Call 112 immediately and stay on the line. Share your landmark and vehicle description.",
-    "Conserve heat: cover yourself with anything available, keep moving hands and feet, and do not go outside unless rescue is visible.",
+    "Conserve warmth: cover yourself with anything available, keep moving hands and feet, and do not go outside unless rescue is visible.",
   ];
 
   return { passStatus, timeline, warningSigns, ifStranded };
 }
 
 function buildFallbackNote(h) {
-  const band = str(h.band);
+  const band  = str(h.band).toLowerCase();
+  const tempC = safeNum(h.tempC, 0);
+  const snow  = safeNum(h.snowfall, 0);
+  const wind  = safeNum(h.windspeed, 0);
+  const vis   = safeNum(h.visibility, 9999);
+
+  const extras = [
+    h.refreezeRisk ? "⚠ black ice risk" : null,
+    h.blowingSnow  ? "💨 blowing snow — reduced visibility" : null,
+  ].filter(Boolean).join("; ");
+
+  let note;
   if (band === "closed") {
-    return `Pass closed — ${h.tempC?.toFixed(1)}°C, snow ${h.snowfall?.toFixed(1)} cm/hr. Do not enter.`;
+    note = `Pass closed — ${tempC.toFixed(1)}°C, snow ${snow.toFixed(1)} cm/hr. Do not enter.`;
+  } else if (band === "hold") {
+    note = `Hold — ${tempC.toFixed(1)}°C, wind ${Math.round(wind)} km/h, vis ${Math.round(vis)} m. Too dangerous to proceed.`;
+  } else if (band === "chains") {
+    note = `Chains required — ${tempC.toFixed(1)}°C, wind ${Math.round(wind)} km/h. Drive slowly.`;
+  } else {
+    note = `Clear — ${tempC.toFixed(1)}°C, vis ${Math.round(vis)} m. Normal crossing.`;
   }
-  if (band === "hold") {
-    return `Hold at checkpoint — conditions too dangerous to proceed safely.`;
-  }
-  if (band === "chains") {
-    return `Chains required. ${h.tempC?.toFixed(1)}°C, wind ${Math.round(h.windspeed)} km/h. Drive slowly.`;
-  }
-  return `Clear. ${h.tempC?.toFixed(1)}°C, vis ${Math.round(h.visibility)} m. Normal crossing.`;
+
+  return extras ? `${note} ${extras}.` : note;
 }
 
 // ---------------------------------------------------------------------------
-// Helpers (unchanged from original)
+// Helpers
 // ---------------------------------------------------------------------------
 
 function hourLabel(hour) {
-  const h = Number(hour);
+  const h   = ((Number(hour) % 24) + 24) % 24; // normalise 0-23 safely
   const h12 = h % 12 === 0 ? 12 : h % 12;
   const ampm = h < 12 ? "am" : "pm";
   return `${h12}${ampm}`;
 }
 
-function asStringArray(v) {
-  if (!Array.isArray(v)) return [];
-  return v.map((x) => str(x)).filter(Boolean);
+/** Parse a finite number; return fallback if missing/NaN/non-finite. */
+function safeNum(v, fallback) {
+  const n = toFiniteNumber(v);
+  return n !== null ? n : fallback;
 }
 
 function toFiniteNumber(v) {
@@ -398,8 +386,10 @@ function toFiniteNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-// Suppress unused-variable lint — toFiniteNumber is kept for future use.
-void toFiniteNumber;
+function asStringArray(v) {
+  if (!Array.isArray(v)) return [];
+  return v.map((x) => str(x)).filter(Boolean);
+}
 
 function str(v) {
   return typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
