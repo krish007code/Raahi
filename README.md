@@ -65,6 +65,33 @@ Full threshold justification: [`benchmark/THRESHOLDS.md`](./benchmark/THRESHOLDS
 
 ---
 
+## Forecasting Engine
+
+Raahi does not use a single weather model. It blends two independent sources and adds three physics-derived hazard signals on top.
+
+### Multi-Model Blending
+
+| Model | Source | What it contributes |
+|---|---|---|
+| ECMWF IFS | Open-Meteo Forecast API | Primary NWP model — temperature, snowfall, wind, visibility |
+| Google WeatherNext 3 | Open-Meteo Ensemble Mean API | AI-era model — temperature mean + p10/p90 percentiles, snowfall p90 |
+
+For each hour the engine takes the **conservative blend** — minimum of the two temperatures (colder = more cautious) and maximum of the two snowfall rates (worst case). The band is scored from blended values, not raw ECMWF.
+
+**Model confidence** is computed per hour: if ECMWF and WeatherNext 3 agree within ±2°C and ±0.5 cm/hr, the hour is marked `high confidence`. If they diverge more than that, the hour is marked `low confidence` and the UI shows an amber "Models disagree" badge — the advisory text explicitly tells the driver to treat conditions as worse than the band suggests. This turns model uncertainty into actionable information rather than hiding it.
+
+### Physics-Derived Hazard Signals
+
+Three additional signals are computed from the fetched data with no ML required:
+
+**Refreeze risk** — flagged when temperature crosses 0°C downward from the previous hour. Daytime solar radiation melts surface snow; a subsequent drop below 0°C creates black ice. This is invisible in a band-only system because the temperature may still read "chains" (-4°C) rather than the more dangerous "refreezing after melt" state.
+
+**24h cumulative snowfall** — the archive API is called for yesterday's total snowfall, which is added to today's running hourly total. A pass that received 12 cm yesterday and is getting 1 cm/hr today has a far higher surface snow load than the hourly rate alone suggests. This feeds both the UI tile and the Bedrock advisory prompt.
+
+**Blowing snow proxy** — flagged when wind speed ≥ 25 km/h with existing snow on the ground (snow depth > 0 or yesterday's total > 0). Fine snow scatters light heavily and destroys visibility even after active snowfall stops. This creates whiteout conditions that do not appear in the snowfall rate variable.
+
+---
+
 ## Supported Routes
 
 | Pass | State | Elevation | Agency |
