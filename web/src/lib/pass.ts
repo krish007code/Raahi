@@ -408,8 +408,14 @@ export function hoursInWindow(
   if (endHour > startHour) {
     return hourly.filter((h) => h.hour >= startHour && h.hour < endHour);
   }
-  // Overnight wrap
-  return hourly.filter((h) => h.hour >= startHour || h.hour < endHour);
+  // Keep overnight hours in the order the crossing happens (e.g. 22, 23, 0, 1).
+  return hourly
+    .filter((h) => h.hour >= startHour || h.hour < endHour)
+    .sort((a, b) => {
+      const aOrder = a.hour < endHour ? a.hour + 24 : a.hour;
+      const bOrder = b.hour < endHour ? b.hour + 24 : b.hour;
+      return aOrder - bOrder;
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -434,14 +440,36 @@ export function peakDangerWindow(hourly: HourlyPass[]): {
 
   if (worstBand === "go") return null;
 
-  // Find the contiguous run of that worst band.
-  const danger = hourly.filter((h) => h.band === worstBand);
-  const lastDanger = danger.at(-1);
-  if (!lastDanger) return null;
+  // Keep the longest contiguous run; a lower-risk hour splits separate runs.
+  let runStart = -1;
+  let bestStart = -1;
+  let bestEnd = -1;
+  let bestLength = 0;
+
+  for (let i = 0; i < hourly.length; i++) {
+    if (hourly[i].band !== worstBand) {
+      runStart = -1;
+      continue;
+    }
+
+    const previous = hourly[i - 1];
+    const continues =
+      previous?.band === worstBand && (previous.hour + 1) % 24 === hourly[i].hour;
+    if (!continues) runStart = i;
+
+    const runLength = i - runStart + 1;
+    if (runLength > bestLength) {
+      bestStart = runStart;
+      bestEnd = i;
+      bestLength = runLength;
+    }
+  }
+
+  if (bestStart < 0) return null;
 
   return {
-    startHour: danger[0].hour,
-    endHour: lastDanger.hour + 1,
+    startHour: hourly[bestStart].hour,
+    endHour: (hourly[bestEnd].hour + 1) % 24,
     worstBand,
   };
 }
