@@ -89,17 +89,23 @@ async function fetchJSON(url) {
   return res.json();
 }
 
-/** ECMWF IFS Previous Runs — forecast at 24/48/72h lead time. */
+/** ECMWF IFS Previous Runs — forecast at 24/48/72h lead time.
+ *  Tries ecmwf_ifs04 first; if all values are null falls back to ecmwf_ifs025. */
 async function fetchPreviousRuns(start, end) {
-  const url =
-    `https://previous-runs-api.open-meteo.com/v1/forecast` +
-    `?latitude=${LAT}&longitude=${LON}&elevation=${ELEV}` +
-    `&hourly=temperature_2m_previous_day1,temperature_2m_previous_day2,temperature_2m_previous_day3` +
-    `,snowfall_previous_day1,snowfall_previous_day2` +
-    `,wind_speed_10m_previous_day1,cloud_cover_previous_day1` +
-    `&start_date=${start}&end_date=${end}` +
-    `&timezone=Asia%2FKolkata&models=ecmwf_ifs04`;
-  return fetchJSON(url);
+  for (const model of ["ecmwf_ifs04", "ecmwf_ifs025"]) {
+    const url =
+      `https://previous-runs-api.open-meteo.com/v1/forecast` +
+      `?latitude=${LAT}&longitude=${LON}&elevation=${ELEV}` +
+      `&hourly=temperature_2m_previous_day1,temperature_2m_previous_day2,temperature_2m_previous_day3` +
+      `,wind_speed_10m_previous_day1,cloud_cover_previous_day1` +
+      `&start_date=${start}&end_date=${end}` +
+      `&timezone=Asia%2FKolkata&models=${model}`;
+    const data = await fetchJSON(url);
+    const temps = data?.hourly?.temperature_2m_previous_day1 ?? [];
+    const hasData = temps.some((v) => v != null && Number.isFinite(Number(v)));
+    if (hasData) return { data, model };
+  }
+  return { data: null, model: null };
 }
 
 /** ERA5 archive — reanalysis "ground truth". */
@@ -122,15 +128,15 @@ function safeVal(arr, i) {
   return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
 }
 
-function buildRows(prevData, era5Data, start, end) {
-  const p = prevData?.hourly ?? {};
+function buildRows(prevResult, era5Data) {
+  const p = prevResult?.data?.hourly ?? {};
   const e = era5Data?.hourly ?? {};
 
-  const times   = p.time ?? [];
-  const rows    = [];
+  const times = p.time ?? [];
+  const rows  = [];
 
   for (let i = 0; i < times.length; i++) {
-    const t    = times[i]; // "2024-01-19T05:30"
+    const t    = times[i];
     const date = t.slice(0, 10);
     const hour = Number(t.slice(11, 13));
     const mo   = new Date(date + "T00:00:00Z");
@@ -140,15 +146,12 @@ function buildRows(prevData, era5Data, start, end) {
     const fd1t  = safeVal(p.temperature_2m_previous_day1,  i);
     const fd2t  = safeVal(p.temperature_2m_previous_day2,  i);
     const fd3t  = safeVal(p.temperature_2m_previous_day3,  i);
-    const fd1s  = safeVal(p.snowfall_previous_day1,         i);
-    const fd2s  = safeVal(p.snowfall_previous_day2,         i);
     const wind1 = safeVal(p.wind_speed_10m_previous_day1,  i);
     const cld1  = safeVal(p.cloud_cover_previous_day1,     i);
 
     const era5t = safeVal(e.temperature_2m, i);
     const era5s = safeVal(e.snowfall,        i);
 
-    // Skip rows where the main forecast or target is null
     if (fd1t === null || era5t === null) continue;
 
     const biasD1 = fd1t - era5t;
@@ -156,7 +159,6 @@ function buildRows(prevData, era5Data, start, end) {
     rows.push([
       date, hour, month, dayOfYear,
       fd1t, fd2t ?? "", fd3t ?? "",
-      fd1s ?? "", fd2s ?? "",
       wind1 ?? "", cld1 ?? "",
       era5t, era5s ?? "",
       biasD1.toFixed(2),
@@ -173,7 +175,6 @@ function buildRows(prevData, era5Data, start, end) {
 const HEADER = [
   "date", "hour", "month", "day_of_year",
   "forecast_d1_temp", "forecast_d2_temp", "forecast_d3_temp",
-  "forecast_d1_snowfall", "forecast_d2_snowfall",
   "wind_d1", "cloud_cover_d1",
   "era5_temp",
   "era5_snowfall",
@@ -195,14 +196,15 @@ for (const [start, end] of chunks) {
   process.stdout.write(`  [${chunkNum}/${chunks.length}] ${start} → ${end} ... `);
 
   try {
-    const [prevData, era5Data] = await Promise.all([
+    const [prevResult, era5Data] = await Promise.all([
       fetchPreviousRuns(start, end),
       fetchERA5(start, end),
     ]);
 
-    const rows = buildRows(prevData, era5Data, start, end);
+    const model = prevResult?.model ?? "none";
+    const rows  = buildRows(prevResult, era5Data);
     allRows.push(...rows);
-    console.log(`${rows.length} rows`);
+    console.log(`${rows.length} rows  [${model}]`);
   } catch (err) {
     console.log(`FAILED — ${err.message}`);
   }
@@ -232,7 +234,7 @@ console.log(`4. Target column   : era5_temp`);
 console.log(`5. Drop columns    : date, bias_d1_temp  (would leak the target)`);
 console.log(`6. Features to keep: hour, month, day_of_year,`);
 console.log(`                     forecast_d1_temp, forecast_d2_temp, forecast_d3_temp,`);
-console.log(`                     forecast_d1_snowfall, wind_d1, cloud_cover_d1`);
+console.log(`                     wind_d1, cloud_cover_d1`);
 console.log(`7. Build with Standard mode (may take 20–45 min)`);
 console.log(`8. After build: compare Canvas RMSE vs. the naive baseline RMSE`);
 console.log(`   Baseline RMSE = std dev of bias_d1_temp column in the CSV`);
