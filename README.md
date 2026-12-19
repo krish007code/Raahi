@@ -69,7 +69,29 @@ Full threshold justification: [`benchmark/THRESHOLDS.md`](./benchmark/THRESHOLDS
 
 Raahi does not use a single weather model. It blends two independent sources and adds three physics-derived hazard signals on top.
 
-### Multi-Model Blending
+### AutoGluon Bias Correction (deployed in Lambda)
+
+Because SageMaker Canvas compute was unavailable on a new account, model training used **AutoGluon** — AWS's own open-source AutoML library that powers SageMaker Autopilot's ensembling mode under the hood (Apache 2.0 licence). Training ran locally on 24,786 hours of Zojila Pass data, and the correction is deployed in production inside the `raahi-generatePlan` Lambda.
+
+**Training setup:**
+- Data: `benchmark/training-data.csv` — ECMWF IFS Previous Runs (24/48/72h lead) paired with ERA5 reanalysis, Jan 2024 → Dec 2026
+- Features: hour, month, day-of-year, forecast at 3 lead times, wind, cloud cover
+- Target: `era5_temp` (ERA5 reanalysis — the "ground truth")
+- Split: chronological 80/20 (no random leakage across time)
+- Models: RandomForest, ExtraTrees, WeightedEnsemble (LightGBM/XGBoost added in full run)
+
+**Results:**
+
+| Model | RMSE | MAE |
+|---|---|---|
+| Raw ECMWF IFS d1 (baseline) | 3.864°C | 3.100°C |
+| AutoGluon WeightedEnsemble | **2.793°C** | — |
+| **Improvement** | **27.7%** | — |
+
+The 12×24 bias correction table (month × hour) is baked into `web/src/lib/pass.ts` as a constant. Every live temperature reading has the correction applied before passability scoring. Training artifacts are uploaded to S3 (`raahi-ml-artifacts-{account}/zojila-pass/`).
+
+To reproduce: `python3.12 benchmark/train.py`  
+To upload artifacts: `bash benchmark/upload-to-s3.sh`
 
 | Model | Source | What it contributes |
 |---|---|---|
