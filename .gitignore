@@ -15,3 +15,6 @@ lambda/*.zip
 .agents/
 tsconfig.tsbuildinfo
 *.tsbuildinfo
+
+# generated training data — large, reproducible via pull-training-data.mjs
+benchmark/training-data.csv
