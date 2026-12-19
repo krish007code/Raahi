@@ -1,0 +1,58 @@
+.loading-cuboid {
+  --face-height: clamp(3.7rem, 12vw, 5.6rem);
+  width: 100%;
+  height: var(--face-height);
+  perspective: 850px;
+  font-size: clamp(1.65rem, 6vw, 3.75rem);
+  font-weight: 800;
+  line-height: 1.12;
+  text-align: center;
+}
+
+.loading-cuboid:lang(hi) {
+  letter-spacing: normal;
+}
+
+.loading-cuboid-drum {
+  position: relative;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.loading-cuboid-turn {
+  animation: loading-cuboid-roll ease-in-out forwards;
+}
+
+.loading-cuboid-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-inline: .25rem;
+  backface-visibility: hidden;
+  text-wrap: balance;
+}
+
+.loading-cuboid-front {
+  transform: translateZ(calc(var(--face-height) / 2));
+}
+
+.loading-cuboid-top {
+  transform: rotateX(90deg) translateZ(calc(var(--face-height) / 2));
+}
+
+@keyframes loading-cuboid-roll {
+  0%, 50% { transform: rotateX(0); }
+  100% { transform: rotateX(-90deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-cuboid-turn { animation: none; }
+  .loading-cuboid-front { transform: none; }
+  .loading-cuboid-top { display: none; }
+}
+
+.loading-cuboid-compact .loading-cuboid {
+  --face-height: 1.5rem;
+  font-size: .875rem;
+}
