@@ -116,43 +116,68 @@ async function generateWithNova({
   hourly,
   peakDanger,
 }) {
-  // Build the hourly table injected into the prompt.
+  // Build the hourly table with multi-model and physics fields.
   const table = hourly
     .map((h) => {
       const band = str(h.band).toUpperCase();
+      const conf = h.confidence === "low" ? " ⚠low-confidence" : h.confidence === "single" ? " (ECMWF only)" : "";
+      const flags = [
+        h.refreezeRisk ? "REFREEZE" : null,
+        h.blowingSnow  ? "BLOWING-SNOW" : null,
+      ].filter(Boolean).join(",");
       return (
-        `${hourLabel(h.hour)}: ${h.tempC?.toFixed(1)}°C, ` +
-        `snow ${h.snowfall?.toFixed(2)} cm/hr, ` +
-        `wind ${Math.round(h.windspeed)} km/h, ` +
-        `vis ${Math.round(h.visibility)} m — ${band}`
+        `${hourLabel(h.hour)}: ${h.tempC?.toFixed(1)}°C blended` +
+        (h.tempCWN3 != null ? ` (WN3:${h.tempCWN3.toFixed(1)}°C)` : "") +
+        `, snow ${h.snowfall?.toFixed(2)} cm/hr worst-case` +
+        `, wind ${Math.round(h.windspeed)} km/h` +
+        `, vis ${Math.round(h.visibility)} m — ${band}${conf}` +
+        (flags ? ` [${flags}]` : "")
       );
     })
     .join("\n");
+
+  // Summarise physics hazards for the window.
+  const refreezeHours = hourly.filter((h) => h.refreezeRisk).map((h) => hourLabel(h.hour));
+  const blowingHours  = hourly.filter((h) => h.blowingSnow).map((h) => hourLabel(h.hour));
+  const lowConfHours  = hourly.filter((h) => h.confidence === "low").map((h) => hourLabel(h.hour));
+  const maxSnow24h    = Math.max(0, ...hourly.map((h) => h.snowfall24h ?? 0));
+
+  const hazardLines = [
+    refreezeHours.length > 0
+      ? `Refreeze risk (melt→black-ice) at: ${refreezeHours.join(", ")}.`
+      : null,
+    blowingHours.length > 0
+      ? `Blowing snow (whiteout without active fall) at: ${blowingHours.join(", ")}.`
+      : null,
+    lowConfHours.length > 0
+      ? `ECMWF and WeatherNext 3 disagree at: ${lowConfHours.join(", ")} — genuine forecast uncertainty, lean conservative.`
+      : null,
+    maxSnow24h >= 3
+      ? `24h accumulated snow: up to ${maxSnow24h.toFixed(1)} cm on the road surface.`
+      : null,
+  ].filter(Boolean).join("\n");
 
   const peakLine = peakDanger
     ? `Worst window: ${hourLabel(peakDanger.startHour)} to ` +
       `${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
     : `No severe danger window in this crossing slot.`;
 
-  // Determine the overall worst band across the window for context.
   const ORDER = ["go", "chains", "hold", "closed"];
   const worstBand = hourly
     .map((h) => str(h.band))
-    .reduce(
-      (w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w),
-      "go"
-    );
+    .reduce((w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w), "go");
 
   const userPrompt = [
     `Route: ${route}.`,
     `Vehicle type: ${vehicleType}.`,
     `Planned crossing window: ${windowStart || "start"} to ${windowEnd || "end"}.`,
     ``,
-    `Hourly pass conditions for the crossing window:`,
+    `Hourly pass conditions (blended ECMWF + WeatherNext 3):`,
     table,
     ``,
     peakLine,
     `Overall worst band in this window: ${worstBand.toUpperCase()}.`,
+    hazardLines.length > 0 ? `\nAdditional hazards:\n${hazardLines}` : null,
     ``,
     `Write a corridor advisory for this driver. Return ONLY valid JSON (no markdown, no code fences) with exactly this shape:`,
     `{`,
@@ -187,6 +212,18 @@ async function generateWithNova({
     `- ifStranded: exactly 4 steps a driver should take if they get trapped.`,
     `  Practical, specific — mention keeping the engine running for heat,`,
     `  opening a window slightly to avoid carbon monoxide, and calling 112.`,
+    refreezeHours.length > 0
+      ? `- REFREEZE flagged at ${refreezeHours.join(", ")}: mention black ice risk in the timeline note for those hours.`
+      : null,
+    blowingHours.length > 0
+      ? `- BLOWING SNOW flagged at ${blowingHours.join(", ")}: mention whiteout risk even without active snowfall.`
+      : null,
+    lowConfHours.length > 0
+      ? `- Models disagree at ${lowConfHours.join(", ")}: add one note saying forecast uncertainty is high and to treat conditions as worse than the band suggests.`
+      : null,
+    maxSnow24h >= 3
+      ? `- 24h snow load is ${maxSnow24h.toFixed(1)} cm: mention surface accumulation in at least one timeline note.`
+      : null,
     `- No text outside the JSON.`,
   ].join("\n");
 

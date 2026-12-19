@@ -1,7 +1,11 @@
-// Raahi — pass condition engine. No AI, pure threshold math + Open-Meteo.
-// Covers Zojila Pass (34.26°N, 75.48°E) but works for any coordinates.
+// Raahi — pass condition engine.
+// Multi-model: blends ECMWF IFS (standard forecast) with Google WeatherNext 3
+// (ensemble mean). Adds confidence indicator, refreeze detection,
+// 24h cumulative snowfall, and blowing-snow proxy.
 
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
+const ARCHIVE_URL  = "https://archive-api.open-meteo.com/v1/archive";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -13,18 +17,51 @@ export type HourlyPass = {
   hour: number;
   /** ISO local time string, e.g. "2026-12-17T09:00". */
   time: string;
-  /** Air temperature at 2 m (°C). */
+  /** ECMWF IFS temperature at 2 m (°C). */
   tempC: number;
-  /** Snowfall rate (cm/hr). */
+  /** WeatherNext 3 temperature mean (°C). null if model unavailable. */
+  tempCWN3: number | null;
+  /** WeatherNext 3 temperature p10 (°C). */
+  tempCWN3_p10: number | null;
+  /** WeatherNext 3 temperature p90 (°C). */
+  tempCWN3_p90: number | null;
+  /** Conservative blend — minimum of ECMWF and WN3 mean (colder = safer). */
+  tempCBlended: number;
+  /** ECMWF snowfall rate (cm/hr). */
   snowfall: number;
+  /** WeatherNext 3 snowfall p90 (cm/hr). null if unavailable. */
+  snowfallWN3_p90: number | null;
+  /** Worst-case snowfall across both models. */
+  snowfallWorstCase: number;
   /** Wind speed at 10 m (km/h). */
   windspeed: number;
   /** Visibility (metres). */
   visibility: number;
-  /** Precipitation (mm — rain + melted snow). */
+  /** Precipitation (mm). */
   precipitation: number;
-  /** Computed passability band for this hour. */
+  /** Band scored from blended conservative values. */
   band: PassBand;
+  /**
+   * Model confidence for this hour.
+   *   high   — both models agree within ±2°C and ±0.5 cm/hr
+   *   low    — models disagree; conditions genuinely uncertain
+   *   single — only ECMWF available (WeatherNext fetch failed)
+   */
+  confidence: "high" | "low" | "single";
+  /**
+   * Refreeze risk: temperature crosses 0°C downward (melt → refreeze = black ice).
+   */
+  refreezeRisk: boolean;
+  /**
+   * 24h cumulative snowfall (cm) = yesterday's archive total + today so far.
+   * Shows surface snow load even when the hourly rate is low.
+   */
+  snowfall24h: number;
+  /**
+   * Blowing snow proxy: wind ≥ 25 km/h with existing snow on the ground.
+   * Creates whiteout without active snowfall.
+   */
+  blowingSnow: boolean;
 };
 
 /**
@@ -168,65 +205,162 @@ export function bandMetaFor(band: PassBand): PassBandMeta {
 }
 
 // ---------------------------------------------------------------------------
-// Open-Meteo fetch
+// Open-Meteo fetch helpers
 // ---------------------------------------------------------------------------
 
-/** Zojila Pass default coordinates. */
-export const ZOJILA_COORDS = { lat: 34.26, lon: 75.48 } as const;
+function yesterdayStr(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** ECMWF IFS via standard forecast API — primary model. */
+async function fetchECMWF(lat: number, lon: number) {
+  const url =
+    `${FORECAST_URL}?latitude=${lat}&longitude=${lon}` +
+    `&hourly=temperature_2m,snowfall,windspeed_10m,visibility,precipitation,snow_depth` +
+    `&forecast_days=1&timezone=auto`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`ECMWF fetch failed (${res.status})`);
+  return res.json();
+}
+
+/** Google WeatherNext 3 via Open-Meteo Ensemble Mean API — secondary model.
+ *  Returns null silently if the model is unavailable so the app still works. */
+async function fetchWeatherNext3(
+  lat: number,
+  lon: number
+): Promise<Record<string, number[]> | null> {
+  try {
+    const url =
+      `${ENSEMBLE_URL}?latitude=${lat}&longitude=${lon}` +
+      `&hourly=temperature_2m,temperature_2m_p10,temperature_2m_p90,snowfall,snowfall_p90` +
+      `&models=google_weathernext3_ensemble_mean` +
+      `&forecast_days=1&timezone=auto`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data?.hourly as Record<string, number[]>) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Yesterday's total snowfall from ERA5 archive — feeds the 24h accumulation field. */
+async function fetchYesterdaySnowfall(lat: number, lon: number): Promise<number> {
+  try {
+    const d = yesterdayStr();
+    const url =
+      `${ARCHIVE_URL}?latitude=${lat}&longitude=${lon}` +
+      `&daily=snowfall_sum&start_date=${d}&end_date=${d}&timezone=auto`;
+    const res = await fetch(url);
+    if (!res.ok) return 0;
+    const data = await res.json();
+    return (data?.daily?.snowfall_sum as number[])?.[0] ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main fetch — three parallel calls, failures are non-fatal
+// ---------------------------------------------------------------------------
 
 /**
  * Fetch today's hourly pass conditions for the given coordinates.
- * Uses Open-Meteo — no API key required.
+ * Blends ECMWF IFS and WeatherNext 3; falls back gracefully if WN3 is down.
  */
 export async function fetchHourlyPass(
   lat: number,
   lon: number
 ): Promise<HourlyPass[]> {
-  const url =
-    `${FORECAST_URL}?latitude=${lat}&longitude=${lon}` +
-    `&hourly=temperature_2m,snowfall,windspeed_10m,visibility,precipitation` +
-    `&forecast_days=1&timezone=auto`;
+  const [ecmwfData, wn3Data, yesterdaySnow] = await Promise.all([
+    fetchECMWF(lat, lon),
+    fetchWeatherNext3(lat, lon),
+    fetchYesterdaySnowfall(lat, lon),
+  ]);
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Pass weather fetch failed (${res.status})`);
-  const data = await res.json();
+  const h = ecmwfData?.hourly ?? {};
+  const times:        string[] = (h.time           as string[]) ?? [];
+  const temps:        number[] = (h.temperature_2m as number[]) ?? [];
+  const snowfalls:    number[] = (h.snowfall        as number[]) ?? [];
+  const winds:        number[] = (h.windspeed_10m   as number[]) ?? [];
+  const visibilities: number[] = (h.visibility      as number[]) ?? [];
+  const precips:      number[] = (h.precipitation   as number[]) ?? [];
+  const snowDepths:   number[] = (h.snow_depth       as number[]) ?? [];
 
-  const times: string[] = data?.hourly?.time ?? [];
-  const temps: number[] = data?.hourly?.temperature_2m ?? [];
-  const snowfalls: number[] = data?.hourly?.snowfall ?? [];
-  const winds: number[] = data?.hourly?.windspeed_10m ?? [];
-  const visibilities: number[] = data?.hourly?.visibility ?? [];
-  const precips: number[] = data?.hourly?.precipitation ?? [];
+  const wn3Temp:    number[] = wn3Data?.temperature_2m      ?? [];
+  const wn3TempP10: number[] = wn3Data?.temperature_2m_p10  ?? [];
+  const wn3TempP90: number[] = wn3Data?.temperature_2m_p90  ?? [];
+  const wn3Snow:    number[] = wn3Data?.snowfall             ?? [];
+  const wn3SnowP90: number[] = wn3Data?.snowfall_p90         ?? [];
+
+  const hasWN3 = wn3Temp.length > 0;
+  let runningTodaySnow = 0;
 
   return times.map((time, i) => {
-    const tempC = temps[i] ?? 0;
-    const snowfall = snowfalls[i] ?? 0;
-    const windspeed = winds[i] ?? 0;
-    const visibility = visibilities[i] ?? 9999;
-    const precipitation = precips[i] ?? 0;
-    const hour = Number(time.slice(11, 13));
+    const tempC         = temps[i]        ?? 0;
+    const snowfall      = snowfalls[i]    ?? 0;
+    const windspeed     = winds[i]        ?? 0;
+    const visibility    = visibilities[i] ?? 9999;
+    const precipitation = precips[i]      ?? 0;
+    const snowDepth     = snowDepths[i]   ?? 0;
+
+    runningTodaySnow += snowfall;
+    const snowfall24h = yesterdaySnow + runningTodaySnow;
+
+    // WeatherNext 3 values.
+    const tempCWN3        = hasWN3 ? (wn3Temp[i]    ?? null) : null;
+    const tempCWN3_p10    = hasWN3 ? (wn3TempP10[i] ?? null) : null;
+    const tempCWN3_p90    = hasWN3 ? (wn3TempP90[i] ?? null) : null;
+    const snowfallWN3_p90 = hasWN3 ? (wn3SnowP90[i] ?? null) : null;
+
+    // Conservative blend: minimum temperature (colder = more cautious).
+    const tempCBlended = tempCWN3 != null
+      ? Math.min(tempC, tempCWN3)
+      : tempC;
+
+    // Worst-case snowfall: max of ECMWF and WN3 p90.
+    const snowfallWorstCase = snowfallWN3_p90 != null
+      ? Math.max(snowfall, snowfallWN3_p90)
+      : snowfall;
+
+    // Confidence: high when both models agree closely.
+    let confidence: HourlyPass["confidence"];
+    if (!hasWN3) {
+      confidence = "single";
+    } else {
+      const tempDiff = Math.abs(tempC - (tempCWN3 ?? tempC));
+      const snowDiff = Math.abs(snowfall - (wn3Snow[i] ?? snowfall));
+      confidence = tempDiff <= 2 && snowDiff <= 0.5 ? "high" : "low";
+    }
+
+    // Band uses blended conservative values.
+    const band = passabilityScore(tempCBlended, snowfallWorstCase, windspeed, visibility);
+
+    // Refreeze: temperature crosses 0°C downward from previous hour.
+    const prevTemp = temps[Math.max(0, i - 1)] ?? tempC;
+    const refreezeRisk = prevTemp > 0 && tempC <= 0;
+
+    // Blowing snow: wind ≥ 25 km/h with existing snow on the ground.
+    const blowingSnow = windspeed >= 25 && (snowDepth > 0 || yesterdaySnow > 0);
 
     return {
-      hour,
-      time,
-      tempC,
-      snowfall,
-      windspeed,
-      visibility,
-      precipitation,
-      band: passabilityScore(tempC, snowfall, windspeed, visibility),
+      hour: Number(time.slice(11, 13)),
+      time, tempC, tempCWN3, tempCWN3_p10, tempCWN3_p90, tempCBlended,
+      snowfall, snowfallWN3_p90, snowfallWorstCase,
+      windspeed, visibility, precipitation,
+      band, confidence, refreezeRisk, snowfall24h, blowingSnow,
     };
   });
 }
 
+/** Zojila Pass default coordinates. */
+export const ZOJILA_COORDS = { lat: 34.26, lon: 75.48 } as const;
+
 // ---------------------------------------------------------------------------
 // Window slicing (mirrors hoursInShift from heat.ts)
 // ---------------------------------------------------------------------------
-
-/**
- * Slice the hourly pass data to the driver's intended crossing window.
- * Handles overnight windows (endHour <= startHour) by wrapping.
- */
 export function hoursInWindow(
   hourly: HourlyPass[],
   startHour: number,
@@ -288,30 +422,18 @@ export function passHourLabel(hour: number): string {
  * Used in the advisory card and SMS fallback.
  */
 export function bandReason(h: HourlyPass): string {
-  const { tempC, snowfall, windspeed, visibility } = h;
-  if (snowfall >= PASS_THRESHOLDS.snowfall.closed)
-    return `Heavy snowfall (${snowfall.toFixed(1)} cm/hr)`;
-  if (windspeed >= PASS_THRESHOLDS.windspeed.closed)
-    return `Extreme wind (${Math.round(windspeed)} km/h)`;
-  if (visibility < PASS_THRESHOLDS.visibility.hold)
-    return `Near-zero visibility (${Math.round(visibility)} m)`;
-  if (tempC <= PASS_THRESHOLDS.tempC.closed)
-    return `Extreme cold (${tempC.toFixed(1)}°C)`;
-  if (snowfall >= PASS_THRESHOLDS.snowfall.hold)
-    return `Heavy snowfall (${snowfall.toFixed(1)} cm/hr)`;
-  if (windspeed >= PASS_THRESHOLDS.windspeed.hold)
-    return `Strong wind (${Math.round(windspeed)} km/h)`;
-  if (visibility < PASS_THRESHOLDS.visibility.chains)
-    return `Poor visibility (${Math.round(visibility)} m)`;
-  if (tempC <= PASS_THRESHOLDS.tempC.hold)
-    return `Very cold (${tempC.toFixed(1)}°C)`;
-  if (snowfall >= PASS_THRESHOLDS.snowfall.chains)
-    return `Light snowfall (${snowfall.toFixed(1)} cm/hr)`;
-  if (windspeed >= PASS_THRESHOLDS.windspeed.chains)
-    return `Moderate wind (${Math.round(windspeed)} km/h)`;
-  if (visibility < PASS_THRESHOLDS.visibility.go)
-    return `Reduced visibility (${Math.round(visibility)} m)`;
-  if (tempC <= PASS_THRESHOLDS.tempC.chains)
-    return `Icy conditions (${tempC.toFixed(1)}°C)`;
+  const { tempCBlended: tempC, snowfallWorstCase: snowfall, windspeed, visibility } = h;
+  if (snowfall  >= PASS_THRESHOLDS.snowfall.closed)   return `Heavy snowfall (${snowfall.toFixed(1)} cm/hr)`;
+  if (windspeed >= PASS_THRESHOLDS.windspeed.closed)  return `Extreme wind (${Math.round(windspeed)} km/h)`;
+  if (visibility < PASS_THRESHOLDS.visibility.hold)   return `Near-zero visibility (${Math.round(visibility)} m)`;
+  if (tempC      <= PASS_THRESHOLDS.tempC.closed)     return `Extreme cold (${tempC.toFixed(1)}°C)`;
+  if (snowfall  >= PASS_THRESHOLDS.snowfall.hold)     return `Heavy snowfall (${snowfall.toFixed(1)} cm/hr)`;
+  if (windspeed >= PASS_THRESHOLDS.windspeed.hold)    return `Strong wind (${Math.round(windspeed)} km/h)`;
+  if (visibility < PASS_THRESHOLDS.visibility.chains) return `Poor visibility (${Math.round(visibility)} m)`;
+  if (tempC      <= PASS_THRESHOLDS.tempC.hold)       return `Very cold (${tempC.toFixed(1)}°C)`;
+  if (snowfall  >= PASS_THRESHOLDS.snowfall.chains)   return `Light snowfall (${snowfall.toFixed(1)} cm/hr)`;
+  if (windspeed >= PASS_THRESHOLDS.windspeed.chains)  return `Moderate wind (${Math.round(windspeed)} km/h)`;
+  if (visibility < PASS_THRESHOLDS.visibility.go)     return `Reduced visibility (${Math.round(visibility)} m)`;
+  if (tempC      <= PASS_THRESHOLDS.tempC.chains)     return `Icy conditions (${tempC.toFixed(1)}°C)`;
   return "Conditions clear";
 }

@@ -6,7 +6,7 @@
 
 import { useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Snowflake, Thermometer, Wind, Eye } from "lucide-react";
+import { AlertTriangle, Eye, Layers, Snowflake, Thermometer, Wind } from "lucide-react";
 import { bandMetaFor, passHourLabel, type HourlyPass } from "../lib/pass";
 
 // ---------------------------------------------------------------------------
@@ -264,6 +264,28 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
             </span>
           </div>
 
+          {/* Top-right: model confidence badge */}
+          <div className="absolute right-4 top-4">
+            {active.confidence === "high" && (
+              <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-200 backdrop-blur-sm">
+                <Layers size={11} strokeWidth={2.5} aria-hidden />
+                Models agree
+              </span>
+            )}
+            {active.confidence === "low" && (
+              <span className="flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 backdrop-blur-sm">
+                <AlertTriangle size={11} strokeWidth={2.5} aria-hidden />
+                Models disagree
+              </span>
+            )}
+            {active.confidence === "single" && (
+              <span className="flex items-center gap-1.5 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-[11px] text-white/60 backdrop-blur-sm">
+                <Layers size={11} strokeWidth={2} aria-hidden />
+                ECMWF only
+              </span>
+            )}
+          </div>
+
           {/* Bottom content — mirrors screenshot layout */}
           <div className="absolute inset-x-0 bottom-0 flex items-end justify-between p-5">
             <div>
@@ -273,13 +295,31 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
               <p className="mt-0.5 text-[13px] text-white/70">
                 {overlay.sub}
               </p>
+              {/* Risk tags */}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {active.refreezeRisk && (
+                  <span className="rounded-full bg-blue-500/30 px-2 py-0.5 text-[10px] font-semibold text-blue-200 backdrop-blur-sm">
+                    ❄ Refreeze risk
+                  </span>
+                )}
+                {active.blowingSnow && (
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-sm">
+                    💨 Blowing snow
+                  </span>
+                )}
+              </div>
             </div>
-            {/* Temperature — large numeral bottom-right */}
+            {/* Blended temperature — large numeral bottom-right */}
             <div className="text-right">
               <p className="font-display text-[3rem] font-light leading-none text-white tnum">
-                {fmt1(active.tempC)}°
+                {fmt1(active.tempCBlended)}°
               </p>
-              <p className="text-[12px] text-white/60">Temperature</p>
+              {active.tempCWN3 != null && Math.abs(active.tempC - active.tempCWN3) > 1 && (
+                <p className="text-[11px] text-white/50">
+                  WN3: {fmt1(active.tempCWN3)}°
+                </p>
+              )}
+              <p className="text-[12px] text-white/60">Blended temp</p>
             </div>
           </div>
         </div>
@@ -294,28 +334,44 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
         </div>
       </div>
 
-      {/* ── 4 parameter tiles ── */}
+      {/* ── Parameter tiles ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <ParamTile
           icon={Thermometer}
           label="Temperature"
-          value={fmt1(active.tempC)}
+          value={fmt1(active.tempCBlended)}
           unit="°C"
-          sub={active.tempC <= -10 ? "Extreme cold" : active.tempC <= -6 ? "Very cold" : active.tempC <= -3 ? "Icing risk" : "Above freezing"}
+          sub={
+            active.tempCBlended <= -10 ? "Extreme cold" :
+            active.tempCBlended <= -6  ? "Very cold" :
+            active.tempCBlended <= -3  ? "Icing risk" :
+            "Above freezing"
+          }
         />
         <ParamTile
           icon={Snowflake}
           label="Snowfall"
-          value={active.snowfall > 0 ? fmt1(active.snowfall) : "None"}
-          unit={active.snowfall > 0 ? "cm/hr" : ""}
-          sub={active.snowfall >= 5 ? "Heavy — road buried" : active.snowfall >= 2 ? "Significant" : active.snowfall >= 1 ? "Light" : "No active snowfall"}
+          value={active.snowfallWorstCase > 0 ? fmt1(active.snowfallWorstCase) : "None"}
+          unit={active.snowfallWorstCase > 0 ? "cm/hr" : ""}
+          sub={
+            active.snowfallWorstCase >= 5 ? "Heavy — road buried" :
+            active.snowfallWorstCase >= 2 ? "Significant" :
+            active.snowfallWorstCase >= 1 ? "Light" :
+            "No active snowfall"
+          }
         />
         <ParamTile
           icon={Wind}
           label="Wind"
           value={fmtRound(active.windspeed)}
           unit="km/h"
-          sub={active.windspeed >= 70 ? "Gale — dangerous" : active.windspeed >= 50 ? "Near gale" : active.windspeed >= 30 ? "Strong breeze" : active.windspeed >= 10 ? "Light wind" : "Calm"}
+          sub={
+            active.windspeed >= 70 ? "Gale — dangerous" :
+            active.windspeed >= 50 ? "Near gale" :
+            active.windspeed >= 30 ? "Strong breeze" :
+            active.windspeed >= 10 ? "Light wind" :
+            "Calm"
+          }
         />
         <ParamTile
           icon={Eye}
@@ -326,9 +382,35 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
         />
       </div>
 
-      {/* ── Current crossing window label ── */}
-      <p className="text-center text-[12px] text-ink-soft">
-        Crossing window · {passHourLabel(hours[0].hour)} – {passHourLabel(hours[hours.length - 1].hour)} · drag or tap the scrubber to explore each hour
+      {/* ── 24h snow load tile (full width) ── */}
+      {active.snowfall24h > 0 && (
+        <div className="flex items-center gap-4 rounded-[18px] border border-line bg-paper/75 px-4 py-3 backdrop-blur-md">
+          <Snowflake size={16} strokeWidth={2} className="shrink-0 text-ink-soft" aria-hidden />
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ink-soft">
+              24h snow accumulation
+            </p>
+            <p className="mt-0.5 font-display text-xl text-ink tnum">
+              {fmt1(active.snowfall24h)}
+              <span className="ml-1 text-[13px] text-ink-soft">cm total</span>
+            </p>
+          </div>
+          <p className="ml-auto text-[12px] leading-snug text-ink-soft">
+            {active.snowfall24h >= 20 ? "Deep accumulation — high blockage risk" :
+             active.snowfall24h >= 8  ? "Significant load on road surface" :
+             active.snowfall24h >= 3  ? "Moderate accumulation" :
+             "Light surface snow"}
+          </p>
+        </div>
+      )}
+
+      {/* ── Model source ── */}
+      <p className="text-center text-[11px] text-ink-soft">
+        {active.confidence !== "single"
+          ? "Blended: ECMWF IFS × Google WeatherNext 3 · Open-Meteo"
+          : "ECMWF IFS · Open-Meteo (WeatherNext 3 unavailable)"}
+        {" · "}
+        Crossing window · {passHourLabel(hours[0].hour)} – {passHourLabel(hours[hours.length - 1].hour)}
       </p>
     </div>
   );
