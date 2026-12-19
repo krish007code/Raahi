@@ -227,6 +227,15 @@ raahi/
 
 Temperature was the dominant variable in all 6 benchmark incidents. Snowfall, wind, and visibility thresholds are published-standards-based but not yet independently validated by a closure driven by those variables. See `benchmark/THRESHOLDS.md`.
 
+### What the status labels mean
+
+- **Go** — all forecast variables are below their caution thresholds.
+- **Chains Required** — at least one variable reaches its chains threshold.
+- **Hold at Checkpoint** — at least one variable reaches its hold threshold.
+- **Pass Closed** — at least one variable reaches its closed threshold.
+
+When signals differ, Raahi shows the most restrictive status. These labels are decision support; follow local checkpoint and rescue authority instructions.
+
 ---
 
 ## Running Locally
@@ -238,6 +247,7 @@ cp .env.example .env.local
 # VITE_PLAN_URL=<API Gateway URL>
 # VITE_TRACK_URL=<trackLocation Lambda Function URL>
 npm install
+npm test
 npm run dev
 ```
 
