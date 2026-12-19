@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="100%" height="100%" font-family="Inter, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Roboto, sans-serif">
+  <defs>
+    
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.14" />
+    </filter>
+
+    
+    <marker id="arrowOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF9900" />
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3B82F6" />
+    </marker>
+    <marker id="arrowPink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DD344C" />
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B" />
+    </marker>
+  </defs>
+
+  
+  <rect x="295" y="32" width="875" height="338" rx="20" fill="none" stroke="#FF9900" stroke-width="2" stroke-dasharray="8 6" opacity="0.85" />
+  <rect x="320" y="18" width="124" height="28" rx="14" fill="#FF9900" />
+  <text x="382" y="37" fill="#FFFFFF" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="0.8">AWS CLOUD</text>
+
+  
+  
+  
+  <g filter="url(#cardShadow)">
+    <rect x="30" y="80" width="210" height="190" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
+    
+    <circle cx="135" cy="132" r="26" fill="#FEF2F2" stroke="#EF4444" stroke-width="1.8" />
+    <circle cx="135" cy="132" r="7" fill="#EF4444" />
+    <path d="M 122 121 A 16 16 0 0 0 122 143 M 148 121 A 16 16 0 0 1 148 143" fill="none" stroke="#EF4444" stroke-width="2.2" stroke-linecap="round" />
+
+    <text x="135" y="186" fill="#0F172A" font-size="16" font-weight="700" text-anchor="middle">Stranded Driver</text>
+    <text x="135" y="206" fill="#64748B" font-size="12" font-weight="500" text-anchor="middle">/stranded • 1-Tap SOS</text>
+    <rect x="52" y="224" width="166" height="26" rx="13" fill="#F1F5F9" />
+    <text x="135" y="241" fill="#334155" font-size="11" font-weight="600" text-anchor="middle">Pax • Triage • Fuel</text>
+  </g>
+
+  
+  <g filter="url(#cardShadow)">
+    <rect x="30" y="318" width="210" height="68" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 4" />
+    <text x="135" y="346" fill="#0F172A" font-size="13" font-weight="700" text-anchor="middle">SMS / WhatsApp Fallback</text>
+    <text x="135" y="366" fill="#64748B" font-size="11" text-anchor="middle">Same triage • No data needed</text>
+  </g>
+  <line x1="135" y1="270" x2="135" y2="310" stroke="#64748B" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arrowSlate)" />
+  <rect x="144" y="279" width="76" height="20" rx="6" fill="#F1F5F9" />
+  <text x="182" y="293" fill="#475569" font-size="10.5" font-weight="600" text-anchor="middle">Weak signal</text>
+
+  
+  <line x1="240" y1="175" x2="324" y2="175" stroke="#FF9900" stroke-width="2.5" marker-end="url(#arrowOrange)" />
+  <rect x="256" y="148" width="52" height="20" rx="10" fill="#FF9900" />
+  <text x="282" y="162" fill="#FFFFFF" font-size="10.5" font-weight="700" text-anchor="middle">POST</text>
+
+  
+  
+  
+  <g filter="url(#cardShadow)">
+    <rect x="334" y="80" width="230" height="230" rx="16" fill="#FFFFFF" stroke="#FF9900" stroke-width="2" />
+    
+    <rect x="421" y="102" width="56" height="56" rx="14" fill="#FF9900" />
+    <text x="449" y="142" fill="#FFFFFF" font-size="34" font-weight="700" text-anchor="middle">λ</text>
+
+    <text x="449" y="186" fill="#0F172A" font-size="17" font-weight="700" text-anchor="middle">AWS Lambda</text>
+    <text x="449" y="206" fill="#EA580C" font-size="12" font-family="monospace" font-weight="600" text-anchor="middle">raahi-trackLocation</text>
+
+    
+    <rect x="352" y="224" width="194" height="28" rx="8" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1" />
+    <text x="449" y="242" fill="#9A3412" font-size="11.5" font-weight="700" text-anchor="middle">Live Priority Scoring</text>
+    <text x="449" y="274" fill="#475569" font-size="11" font-weight="600" text-anchor="middle">Med +10 • Inf +7 • Eld +5 • Fuel +3</text>
+    <text x="449" y="293" fill="#64748B" font-size="11" text-anchor="middle">Beacon Write &amp; Ranked Fetch</text>
+  </g>
+
+  
+  <line x1="564" y1="175" x2="628" y2="175" stroke="#3B82F6" stroke-width="2.5" marker-start="url(#arrowBlue)" marker-end="url(#arrowBlue)" />
+  <rect x="572" y="148" width="48" height="20" rx="10" fill="#3B82F6" />
+  <text x="596" y="162" fill="#FFFFFF" font-size="10.5" font-weight="700" text-anchor="middle">R / W</text>
+
+  
+  
+  
+  <g filter="url(#cardShadow)">
+    <rect x="638" y="80" width="220" height="230" rx="16" fill="#FFFFFF" stroke="#3B82F6" stroke-width="2" />
+    
+    <rect x="720" y="102" width="56" height="56" rx="14" fill="#3B82F6" />
+    <ellipse cx="748" cy="118" rx="15" ry="5.5" fill="none" stroke="#FFFFFF" stroke-width="2.2" />
+    <path d="M 733 118 L 733 142 A 15 5.5 0 0 0 763 142 L 763 118" fill="none" stroke="#FFFFFF" stroke-width="2.2" />
+    <path d="M 733 130 A 15 5.5 0 0 0 763 130" fill="none" stroke="#FFFFFF" stroke-width="2" />
+
+    <text x="748" y="186" fill="#0F172A" font-size="17" font-weight="700" text-anchor="middle">Amazon DynamoDB</text>
+    <text x="748" y="206" fill="#2563EB" font-size="12" font-weight="600" text-anchor="middle">Ephemeral Beacon Store</text>
+
+    <rect x="658" y="224" width="180" height="28" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1" />
+    <text x="748" y="242" fill="#1E40AF" font-size="11.5" font-weight="700" text-anchor="middle">6-Hour TTL Auto-Delete</text>
+    <text x="748" y="274" fill="#475569" font-size="11" font-weight="600" text-anchor="middle">Latest Fix Only • No History</text>
+    <text x="748" y="293" fill="#64748B" font-size="11" text-anchor="middle">Scan → Priority-Sorted List</text>
+  </g>
+
+  
+  <line x1="858" y1="175" x2="914" y2="175" stroke="#DD344C" stroke-width="2.5" marker-end="url(#arrowPink)" />
+  <rect x="862" y="148" width="48" height="20" rx="10" fill="#DD344C" />
+  <text x="886" y="162" fill="#FFFFFF" font-size="10.5" font-weight="700" text-anchor="middle">30s</text>
+
+  
+  
+  
+  <g filter="url(#cardShadow)">
+    <rect x="924" y="80" width="220" height="230" rx="16" fill="#FFFFFF" stroke="#DD344C" stroke-width="2" />
+    
+    <rect x="1006" y="102" width="56" height="56" rx="14" fill="#DD344C" />
+    <path d="M 1034 114 L 1050 144 L 1018 144 Z" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round" />
+    <path d="M 1028 134 L 1040 134" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" />
+
+    <text x="1034" y="186" fill="#0F172A" font-size="17" font-weight="700" text-anchor="middle">AWS Amplify</text>
+    <text x="1034" y="206" fill="#BE123C" font-size="12" font-family="monospace" font-weight="600" text-anchor="middle">/rescue  &amp;  /stranded</text>
+
+    <rect x="944" y="224" width="180" height="28" rx="8" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1" />
+    <text x="1034" y="242" fill="#9F1239" font-size="11.5" font-weight="700" text-anchor="middle">J&amp;K Police • BRO • SDRF</text>
+    <text x="1034" y="274" fill="#475569" font-size="11" font-weight="600" text-anchor="middle">Ranked Queue • 1-Tap 112</text>
+    <text x="1034" y="293" fill="#64748B" font-size="11" text-anchor="middle">Shared Live Rescue Picture</text>
+  </g>
+
+  
+  
+  
+  <g filter="url(#cardShadow)">
+    <rect x="295" y="425" width="875" height="120" rx="16" fill="#FFFFFF" stroke="#10B981" stroke-width="2" />
+    
+    <rect x="322" y="457" width="56" height="56" rx="14" fill="#10B981" />
+    <circle cx="338" cy="475" r="4" fill="#FFFFFF" />
+    <circle cx="338" cy="495" r="4" fill="#FFFFFF" />
+    <circle cx="362" cy="485" r="5" fill="#FFFFFF" />
+    <line x1="342" y1="475" x2="358" y2="483" stroke="#FFFFFF" stroke-width="2" />
+    <line x1="342" y1="495" x2="358" y2="487" stroke="#FFFFFF" stroke-width="2" />
+
+    <text x="398" y="472" fill="#0F172A" font-size="18" font-weight="700">AutoGluon</text>
+    <rect x="502" y="454" width="210" height="24" rx="12" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1" />
+    <text x="607" y="470" fill="#047857" font-size="11" font-weight="700" text-anchor="middle">AWS Open-Source AutoML</text>
+
+    <text x="398" y="499" fill="#475569" font-size="13" font-weight="500">Same ensembling engine as SageMaker Autopilot — powers Pass Advisory</text>
+    <text x="398" y="522" fill="#64748B" font-size="12" font-family="monospace">LightGBM  •  CatBoost  •  XGBoost  •  Stacked Ensembles</text>
+  </g>
+</svg>

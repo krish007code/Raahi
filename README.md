@@ -2,7 +2,8 @@
 
 **Live:** https://raahi.amplify.app  
 **Rescue dashboard:** https://raahi.amplify.app/rescue  
-**Emergency / Stranded:** https://raahi.amplify.app/stranded
+**Emergency / Stranded:** https://raahi.amplify.app/stranded  
+<sub>Presentation deck: [rahee-cleaned.pdf](./docs/rahee-cleaned.pdf)</sub>
 
 ---
 
@@ -149,6 +150,8 @@ Route input uses **fuzzy matching** (Levenshtein distance) — accepts typos and
 ---
 
 ## AWS Services
+
+![Raahi AWS Architecture](./images/architecture.svg)
 
 | Service | Role |
 |---|---|
