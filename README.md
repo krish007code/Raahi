@@ -91,14 +91,14 @@ SageMaker Canvas compute was unavailable on the new account (all training job qu
 - Features: hour, month, day-of-year, forecast at 3 lead times, wind speed, cloud cover
 - Target: `era5_temp` (ERA5 reanalysis — the closest available ground truth)
 - Split: **chronological 80/20** (no random leakage across time — entire future season held out)
-- Models: RandomForest, ExtraTrees, WeightedEnsemble (LightGBM + CatBoost + XGBoost in full run)
+- Models: `WeightedEnsemble_L2` (stacking `CatBoost`, `RandomForestMSE`, `ExtraTreesMSE`, `LightGBMXT`, `LightGBMLarge`, `XGBoost`, `LightGBM`)
 
 **Results (holdout: May–Dec 2026):**
 
 | Model | RMSE | Improvement |
 |---|---|---|
 | Raw ECMWF IFS d1 (baseline) | 3.864°C | — |
-| AutoGluon WeightedEnsemble | **2.793°C** | **27.7%** |
+| AutoGluon `WeightedEnsemble_L2` | **2.817°C** | **27.1%** |
 
 The 12×24 bias correction table (month × hour, 288 values) is baked into `web/src/lib/pass.ts` as a constant `BIAS_TABLE`. Every live temperature reading has `applyBiasCorrection(tempC, month, hour)` applied before passability scoring. Training artifacts are uploaded to S3 at `raahi-ml-artifacts-{account}/zojila-pass/`.
 
