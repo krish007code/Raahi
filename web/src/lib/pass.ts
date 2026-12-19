@@ -255,7 +255,10 @@ async function fetchECMWF(lat: number, lon: number) {
 }
 
 /** Google WeatherNext 3 via Open-Meteo Ensemble Mean API — secondary model.
- *  Returns null silently if the model is unavailable so the app still works. */
+ *  Returns null silently if the model is unavailable so the app still works.
+ *  NOTE: WeatherNext 3 supports temperature_2m percentiles but NOT snowfall_p90.
+ *  Precipitation percentiles (precipitation_p10/p90) exist but cover rain+snow
+ *  combined, not snowfall specifically — so we only fetch temperature here. */
 async function fetchWeatherNext3(
   lat: number,
   lon: number
@@ -263,7 +266,7 @@ async function fetchWeatherNext3(
   try {
     const url =
       `${ENSEMBLE_URL}?latitude=${lat}&longitude=${lon}` +
-      `&hourly=temperature_2m,temperature_2m_p10,temperature_2m_p90,snowfall,snowfall_p90` +
+      `&hourly=temperature_2m,temperature_2m_p10,temperature_2m_p90` +
       `&models=google_weathernext3_ensemble_mean` +
       `&forecast_days=1&timezone=auto`;
     const res = await fetch(url);
@@ -321,8 +324,8 @@ export async function fetchHourlyPass(
   const wn3Temp:    number[] = wn3Data?.temperature_2m      ?? [];
   const wn3TempP10: number[] = wn3Data?.temperature_2m_p10  ?? [];
   const wn3TempP90: number[] = wn3Data?.temperature_2m_p90  ?? [];
-  const wn3Snow:    number[] = wn3Data?.snowfall             ?? [];
-  const wn3SnowP90: number[] = wn3Data?.snowfall_p90         ?? [];
+  // WeatherNext 3 does not expose snowfall percentiles — snowfallWorstCase
+  // falls back to ECMWF snowfall only.
 
   const hasWN3 = wn3Temp.length > 0;
   let runningTodaySnow = 0;
@@ -348,7 +351,8 @@ export async function fetchHourlyPass(
     const tempCWN3        = hasWN3 ? (wn3Temp[i]    ?? null) : null;
     const tempCWN3_p10    = hasWN3 ? (wn3TempP10[i] ?? null) : null;
     const tempCWN3_p90    = hasWN3 ? (wn3TempP90[i] ?? null) : null;
-    const snowfallWN3_p90 = hasWN3 ? (wn3SnowP90[i] ?? null) : null;
+    // WN3 no longer provides snowfall — worst-case falls back to ECMWF only.
+    const snowfallWN3_p90 = null;
 
     // Conservative blend: minimum temperature (colder = more cautious).
     const tempCBlended = tempCWN3 != null
@@ -366,8 +370,8 @@ export async function fetchHourlyPass(
       confidence = "single";
     } else {
       const tempDiff = Math.abs(tempC - (tempCWN3 ?? tempC));
-      const snowDiff = Math.abs(snowfall - (wn3Snow[i] ?? snowfall));
-      confidence = tempDiff <= 2 && snowDiff <= 0.5 ? "high" : "low";
+      // Confidence based on temperature agreement only (WN3 no longer provides snowfall)
+      confidence = tempDiff <= 2 ? "high" : "low";
     }
 
     // Band uses blended conservative values.
