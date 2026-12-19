@@ -279,7 +279,7 @@ export default function StrandedCheckIn() {
               type="button"
               onClick={() => setPassengerCount((n) => Math.max(1, n - 1))}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-paper/70 font-display text-lg text-ink"
-              aria-label="Decrease"
+              aria-label="Decrease passenger count"
             >
               −
             </button>
@@ -290,7 +290,7 @@ export default function StrandedCheckIn() {
               type="button"
               onClick={() => setPassengerCount((n) => Math.min(50, n + 1))}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-paper/70 font-display text-lg text-ink"
-              aria-label="Increase"
+              aria-label="Increase passenger count"
             >
               +
             </button>

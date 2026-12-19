@@ -305,7 +305,7 @@ export default function RescueDashboard() {
 
           {/* Error */}
           {error && (
-            <div className="flex items-start gap-3 rounded-2xl border border-heat-danger/30 bg-heat-danger/5 p-4 text-[14px] text-ink">
+            <div role="alert" className="flex items-start gap-3 rounded-2xl border border-heat-danger/30 bg-heat-danger/5 p-4 text-[14px] text-ink">
               <AlertTriangle size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-heat-danger" aria-hidden />
               {error}
             </div>

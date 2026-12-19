@@ -48,10 +48,11 @@ function fmtRound(n: number) { return Math.round(n).toString(); }
 type ScrubberProps = {
   hours: HourlyPass[];
   activeIdx: number;
+  routeName: string;
   onChangeIdx: (i: number) => void;
 };
 
-function HourScrubber({ hours, activeIdx, onChangeIdx }: Readonly<ScrubberProps>) {
+function HourScrubber({ hours, activeIdx, routeName, onChangeIdx }: Readonly<ScrubberProps>) {
   const trackRef = useRef<HTMLDivElement>(null);
 
   function posToIdx(clientX: number): number {
@@ -82,7 +83,7 @@ function HourScrubber({ hours, activeIdx, onChangeIdx }: Readonly<ScrubberProps>
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         role="slider"
-        aria-label="Hour scrubber"
+        aria-label={`Forecast hour scrubber for ${routeName}`}
         aria-valuemin={0}
         aria-valuemax={hours.length - 1}
         aria-valuenow={activeIdx}
@@ -408,6 +409,7 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
           <HourScrubber
             hours={hours}
             activeIdx={activeIdx}
+            routeName={routeName}
             onChangeIdx={setActiveIdx}
           />
         </div>
