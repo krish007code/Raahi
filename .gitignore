@@ -18,3 +18,7 @@ tsconfig.tsbuildinfo
 
 # generated training data — large, reproducible via pull-training-data.mjs
 benchmark/training-data.csv
+benchmark/results/predictions.csv
+benchmark/results/leaderboard.csv
+benchmark/results/model/
+# keep metrics.json and bias_table.json — small, referenced in README

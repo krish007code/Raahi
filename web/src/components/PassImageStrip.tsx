@@ -28,6 +28,12 @@ const BAND_OVERLAY: Record<string, { label: string; sub: string }> = {
   closed: { label: "Pass closed",        sub: "Wait for BRO clearance" },
 };
 
+const TONE_BG_CLASS: Record<string, string> = {
+  safe:    "bg-heat-safe",
+  caution: "bg-heat-caution",
+  danger:  "bg-heat-danger",
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -117,12 +123,7 @@ function HourScrubber({ hours, activeIdx, onChangeIdx }: Readonly<ScrubberProps>
               <div
                 className={`mx-auto mt-0.5 h-1.5 w-1.5 rounded-full transition-all duration-150 ${
                   isActive ? "scale-125" : ""
-                } ${
-                  meta.tone === "safe"    ? "bg-heat-safe" :
-                  meta.tone === "caution" ? "bg-heat-caution" :
-                  meta.tone === "danger"  ? "bg-heat-danger" :
-                                            "bg-ink"
-                }`}
+                } ${TONE_BG_CLASS[meta.tone] ?? "bg-ink"}`}
               />
             </div>
           );
@@ -215,6 +216,84 @@ function visLabel(m: number): string {
   return "Near-zero";
 }
 
+function tempSublabel(tempC: number): string {
+  if (tempC <= -10) return "Extreme cold";
+  if (tempC <= -6)  return "Very cold";
+  if (tempC <= -3)  return "Icing risk";
+  return "Above freezing";
+}
+
+function snowSublabel(snowfall: number): string {
+  if (snowfall >= 5) return "Heavy — road buried";
+  if (snowfall >= 2) return "Significant";
+  if (snowfall >= 1) return "Light";
+  return "No active snowfall";
+}
+
+function windSublabel(windspeed: number): string {
+  if (windspeed >= 70) return "Gale — dangerous";
+  if (windspeed >= 50) return "Near gale";
+  if (windspeed >= 30) return "Strong breeze";
+  if (windspeed >= 10) return "Light wind";
+  return "Calm";
+}
+
+function snowLoadSublabel(snowfall24h: number): string {
+  if (snowfall24h >= 20) return "Deep accumulation — high blockage risk";
+  if (snowfall24h >= 8)  return "Significant load on road surface";
+  if (snowfall24h >= 3)  return "Moderate accumulation";
+  return "Light surface snow";
+}
+
+function ConfidenceBadge({ confidence }: Readonly<{ confidence: HourlyPass["confidence"] }>) {
+  if (confidence === "high") {
+    return (
+      <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-200 backdrop-blur-sm">
+        <Layers size={11} strokeWidth={2.5} aria-hidden />
+        Models agree
+      </span>
+    );
+  }
+  if (confidence === "low") {
+    return (
+      <span className="flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 backdrop-blur-sm">
+        <AlertTriangle size={11} strokeWidth={2.5} aria-hidden />
+        Models disagree
+      </span>
+    );
+  }
+  if (confidence === "single") {
+    return (
+      <span className="flex items-center gap-1.5 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-[11px] text-white/60 backdrop-blur-sm">
+        <Layers size={11} strokeWidth={2} aria-hidden />
+        ECMWF only
+      </span>
+    );
+  }
+  return null;
+}
+
+function SnowLoadBanner({ snowfall24h }: Readonly<{ snowfall24h: number }>) {
+  if (snowfall24h <= 0) return null;
+  return (
+    <div className="flex items-center gap-4 rounded-[18px] border border-line bg-paper/75 px-4 py-3 backdrop-blur-md">
+      <Snowflake size={16} strokeWidth={2} className="shrink-0 text-ink-soft" aria-hidden />
+      <div>
+        <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ink-soft">
+          24h snow accumulation
+        </p>
+        <p className="mt-0.5 font-display text-xl text-ink tnum">
+          {fmt1(snowfall24h)}
+          <span className="ml-1 text-[13px] text-ink-soft">cm total</span>
+        </p>
+      </div>
+      <p className="ml-auto text-[12px] leading-snug text-ink-soft">
+        {snowLoadSublabel(snowfall24h)}
+      </p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
@@ -229,10 +308,27 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
 
   if (hours.length === 0) return null;
 
-  const active = hours[Math.min(activeIdx, hours.length - 1)];
-  const meta   = bandMetaFor(active.band);
-  const overlay = BAND_OVERLAY[active.band] ?? BAND_OVERLAY.hold;
-  const imgSrc  = BAND_IMAGE[active.band]   ?? BAND_IMAGE.hold;
+  const active   = hours[Math.min(activeIdx, hours.length - 1)];
+  const lastHour = hours.at(-1) ?? hours[0];
+  const meta     = bandMetaFor(active.band);
+  const overlay  = BAND_OVERLAY[active.band] ?? BAND_OVERLAY.hold;
+  const imgSrc   = BAND_IMAGE[active.band]   ?? BAND_IMAGE.hold;
+  const hasSnow  = active.snowfallWorstCase > 0;
+  const isKmVis  = active.visibility >= 1000;
+  const snowTile = hasSnow
+    ? { value: fmt1(active.snowfallWorstCase), unit: "cm/hr" }
+    : { value: "None", unit: "" };
+  const visTile = isKmVis
+    ? { value: fmtRound(active.visibility / 1000), unit: "km" }
+    : { value: fmtRound(active.visibility), unit: "m" };
+  const wn3Temp =
+    active.tempCWN3 != null && Math.abs(active.tempC - active.tempCWN3) > 1
+      ? fmt1(active.tempCWN3)
+      : null;
+  const modelText =
+    active.confidence !== "single"
+      ? "Blended: ECMWF IFS × Google WeatherNext 3 · Open-Meteo"
+      : "ECMWF IFS · Open-Meteo (WeatherNext 3 unavailable)";
 
   return (
     <div className="flex flex-col gap-3">
@@ -266,24 +362,7 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
 
           {/* Top-right: model confidence badge */}
           <div className="absolute right-4 top-4">
-            {active.confidence === "high" && (
-              <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-200 backdrop-blur-sm">
-                <Layers size={11} strokeWidth={2.5} aria-hidden />
-                Models agree
-              </span>
-            )}
-            {active.confidence === "low" && (
-              <span className="flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 backdrop-blur-sm">
-                <AlertTriangle size={11} strokeWidth={2.5} aria-hidden />
-                Models disagree
-              </span>
-            )}
-            {active.confidence === "single" && (
-              <span className="flex items-center gap-1.5 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-[11px] text-white/60 backdrop-blur-sm">
-                <Layers size={11} strokeWidth={2} aria-hidden />
-                ECMWF only
-              </span>
-            )}
+            <ConfidenceBadge confidence={active.confidence} />
           </div>
 
           {/* Bottom content — mirrors screenshot layout */}
@@ -314,9 +393,9 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
               <p className="font-display text-[3rem] font-light leading-none text-white tnum">
                 {fmt1(active.tempCBlended)}°
               </p>
-              {active.tempCWN3 != null && Math.abs(active.tempC - active.tempCWN3) > 1 && (
+              {wn3Temp && (
                 <p className="text-[11px] text-white/50">
-                  WN3: {fmt1(active.tempCWN3)}°
+                  WN3: {wn3Temp}°
                 </p>
               )}
               <p className="text-[12px] text-white/60">Blended temp</p>
@@ -341,76 +420,39 @@ export default function PassImageStrip({ hours, routeName }: Readonly<Props>) {
           label="Temperature"
           value={fmt1(active.tempCBlended)}
           unit="°C"
-          sub={
-            active.tempCBlended <= -10 ? "Extreme cold" :
-            active.tempCBlended <= -6  ? "Very cold" :
-            active.tempCBlended <= -3  ? "Icing risk" :
-            "Above freezing"
-          }
+          sub={tempSublabel(active.tempCBlended)}
         />
         <ParamTile
           icon={Snowflake}
           label="Snowfall"
-          value={active.snowfallWorstCase > 0 ? fmt1(active.snowfallWorstCase) : "None"}
-          unit={active.snowfallWorstCase > 0 ? "cm/hr" : ""}
-          sub={
-            active.snowfallWorstCase >= 5 ? "Heavy — road buried" :
-            active.snowfallWorstCase >= 2 ? "Significant" :
-            active.snowfallWorstCase >= 1 ? "Light" :
-            "No active snowfall"
-          }
+          value={snowTile.value}
+          unit={snowTile.unit}
+          sub={snowSublabel(active.snowfallWorstCase)}
         />
         <ParamTile
           icon={Wind}
           label="Wind"
           value={fmtRound(active.windspeed)}
           unit="km/h"
-          sub={
-            active.windspeed >= 70 ? "Gale — dangerous" :
-            active.windspeed >= 50 ? "Near gale" :
-            active.windspeed >= 30 ? "Strong breeze" :
-            active.windspeed >= 10 ? "Light wind" :
-            "Calm"
-          }
+          sub={windSublabel(active.windspeed)}
         />
         <ParamTile
           icon={Eye}
           label="Visibility"
-          value={active.visibility >= 1000 ? `${fmtRound(active.visibility / 1000)}` : fmtRound(active.visibility)}
-          unit={active.visibility >= 1000 ? "km" : "m"}
+          value={visTile.value}
+          unit={visTile.unit}
           sub={visLabel(active.visibility)}
         />
       </div>
 
       {/* ── 24h snow load tile (full width) ── */}
-      {active.snowfall24h > 0 && (
-        <div className="flex items-center gap-4 rounded-[18px] border border-line bg-paper/75 px-4 py-3 backdrop-blur-md">
-          <Snowflake size={16} strokeWidth={2} className="shrink-0 text-ink-soft" aria-hidden />
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ink-soft">
-              24h snow accumulation
-            </p>
-            <p className="mt-0.5 font-display text-xl text-ink tnum">
-              {fmt1(active.snowfall24h)}
-              <span className="ml-1 text-[13px] text-ink-soft">cm total</span>
-            </p>
-          </div>
-          <p className="ml-auto text-[12px] leading-snug text-ink-soft">
-            {active.snowfall24h >= 20 ? "Deep accumulation — high blockage risk" :
-             active.snowfall24h >= 8  ? "Significant load on road surface" :
-             active.snowfall24h >= 3  ? "Moderate accumulation" :
-             "Light surface snow"}
-          </p>
-        </div>
-      )}
+      <SnowLoadBanner snowfall24h={active.snowfall24h} />
 
       {/* ── Model source ── */}
       <p className="text-center text-[11px] text-ink-soft">
-        {active.confidence !== "single"
-          ? "Blended: ECMWF IFS × Google WeatherNext 3 · Open-Meteo"
-          : "ECMWF IFS · Open-Meteo (WeatherNext 3 unavailable)"}
+        {modelText}
         {" · "}
-        Crossing window · {passHourLabel(hours[0].hour)} – {passHourLabel(hours[hours.length - 1].hour)}
+        Crossing window · {passHourLabel(hours[0].hour)} – {passHourLabel(lastHour.hour)}
       </p>
     </div>
   );

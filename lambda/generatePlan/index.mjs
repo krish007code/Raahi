@@ -45,6 +45,17 @@ const SYSTEM_PROMPT =
 // Valid timeline actions (lowercase for normalisation).
 const VALID_ACTIONS = new Set(["go", "chains", "hold", "closed"]);
 const ORDER = ["go", "chains", "hold", "closed"];
+const BAND_ACTION = { go: "Go", chains: "Chains", hold: "Hold", closed: "Closed" };
+const BAND_RULE = {
+  closed: `- Pass CLOSED: every timeline block must have action "Closed".`,
+  hold: `- Pass at HOLD for part of this window: blocks in the hold window must have action "Hold".`,
+};
+const BAND_GUIDANCE = {
+  closed: `Do not enter the pass. Wait at the checkpoint for BRO clearance.`,
+  hold: `Hold at the checkpoint. Do not proceed until conditions improve.`,
+  chains: `Fit chains before entering. Drive slowly and stay in convoy.`,
+  go: `Conditions are within safe limits. Cross during daylight hours.`,
+};
 
 // ---------------------------------------------------------------------------
 // Handler
@@ -128,7 +139,9 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
     const wind   = safeNum(h.windspeed, 0);
     const vis    = safeNum(h.visibility, 9999);
 
-    const conf  = h.confidence === "low" ? " ⚠low-confidence" : h.confidence === "single" ? " (ECMWF only)" : "";
+    let conf = "";
+    if (h.confidence === "low") conf = " ⚠low-confidence";
+    else if (h.confidence === "single") conf = " (ECMWF only)";
     const flags = [h.refreezeRisk ? "REFREEZE" : null, h.blowingSnow ? "BLOWING-SNOW" : null].filter(Boolean).join(",");
 
     return (
@@ -161,6 +174,10 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
     ? `Worst window: ${hourLabel(peakDanger.startHour)} to ${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
     : `No severe danger window in this crossing slot.`;
 
+  const bandRule =
+    BAND_RULE[worstBand] ??
+    `- Assign actions accurately: Go only when all conditions are within safe thresholds.`;
+
   const userPrompt = [
     `Route: ${route}.`,
     `Vehicle type: ${vehicleType}.`,
@@ -184,11 +201,7 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
     `Rules:`,
     `- passStatus: exactly 3 lines. Line 1: overall pass status (worst band + route name). Line 2: single biggest hazard with its number. Line 3: one action (cross / wait / turn back).`,
     `- timeline: cover EXACTLY the crossing window, one block per 1-2 hours. action must be one of: Go, Chains, Hold, Closed. Every note must cite the actual numbers. NEVER generic filler.`,
-    worstBand === "closed"
-      ? `- Pass CLOSED: every timeline block must have action "Closed".`
-      : worstBand === "hold"
-        ? `- Pass at HOLD for part of this window: blocks in the hold window must have action "Hold".`
-        : `- Assign actions accurately: Go only when all conditions are within safe thresholds.`,
+    bandRule,
     `- warningSigns: exactly 4 signs of hypothermia or altitude sickness, plain words.`,
     `- ifStranded: exactly 4 steps. Include: (1) stay in vehicle, (2) run engine in bursts with window cracked AND clear snow from exhaust pipe before starting, (3) call 112, (4) conserve warmth.`,
     refreezeHours.length > 0 ? `- REFREEZE at ${refreezeHours.join(", ")}: mention black ice in those timeline notes.` : null,
@@ -224,7 +237,7 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
 
 function parsePlan(text, worstBand = "go") {
   if (!text) return null;
-  const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
+  const cleaned = text.replace(/```json/gi, "").replaceAll("```", "").trim();
   const start = cleaned.indexOf("{");
   const end   = cleaned.lastIndexOf("}");
   if (start === -1 || end === -1 || end <= start) return null;
@@ -244,10 +257,7 @@ function parsePlan(text, worstBand = "go") {
           // Clamp: Nova must never downgrade a closed/hold window to Go.
           const safeAction = clampAction(rawAction, worstBand);
           const label      = str(t?.label);
-          const displayAction =
-            safeAction === "go"     ? "Go"     :
-            safeAction === "chains" ? "Chains" :
-            safeAction === "hold"   ? "Hold"   : "Closed";
+          const displayAction = BAND_ACTION[safeAction] ?? "Closed";
           return { label, action: displayAction, note: str(t?.note) };
         })
         .filter((t) => t.label || t.action || t.note)
@@ -284,18 +294,7 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
   const wWind  = safeNum(worstHour.windspeed, 0);
   const wVis   = safeNum(worstHour.visibility, 9999);
 
-  let hazard;
-  if      (wSnow >= 5)   hazard = `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
-  else if (wWind >= 70)  hazard = `extreme wind (${Math.round(wWind)} km/h)`;
-  else if (wVis  < 100)  hazard = `near-zero visibility (${Math.round(wVis)} m)`;
-  else if (wTemp <= -10) hazard = `extreme cold (${wTemp.toFixed(1)}°C)`;
-  else if (wSnow >= 2)   hazard = `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
-  else if (wWind >= 50)  hazard = `strong wind (${Math.round(wWind)} km/h)`;
-  else if (wTemp <= -6)  hazard = `very cold temperatures (${wTemp.toFixed(1)}°C)`;
-  else if (wSnow >= 1)   hazard = `light snowfall (${wSnow.toFixed(1)} cm/hr)`;
-  else if (wWind >= 30)  hazard = `moderate wind (${Math.round(wWind)} km/h)`;
-  else if (wTemp <= -3)  hazard = `icy conditions (${wTemp.toFixed(1)}°C)`;
-  else                   hazard = `marginal conditions`;
+  const hazard = describeHazard(wTemp, wSnow, wWind, wVis);
 
   const peakLine = peakDanger
     ? `Worst conditions between ${hourLabel(peakDanger.startHour)} and ${hourLabel(peakDanger.endHour)}.`
@@ -304,13 +303,8 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
   const passStatus = [
     `${route} is currently ${bandLabel} for a ${vehicleType.toLowerCase()}.`,
     `Primary hazard: ${hazard}. ${peakLine}`,
-    worstBand === "closed" ? `Do not enter the pass. Wait at the checkpoint for BRO clearance.`
-    : worstBand === "hold" ? `Hold at the checkpoint. Do not proceed until conditions improve.`
-    : worstBand === "chains" ? `Fit chains before entering. Drive slowly and stay in convoy.`
-    : `Conditions are within safe limits. Cross during daylight hours.`,
+    BAND_GUIDANCE[worstBand] ?? BAND_GUIDANCE.go,
   ];
-
-  const BAND_ACTION = { go: "Go", chains: "Chains", hold: "Hold", closed: "Closed" };
 
   const timeline = hourly.map((h) => {
     const band   = str(h.band).toLowerCase();
@@ -334,6 +328,20 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
   ];
 
   return { passStatus, timeline, warningSigns, ifStranded };
+}
+
+function describeHazard(wTemp, wSnow, wWind, wVis) {
+  if (wSnow >= 5)   return `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  if (wWind >= 70)  return `extreme wind (${Math.round(wWind)} km/h)`;
+  if (wVis  < 100)  return `near-zero visibility (${Math.round(wVis)} m)`;
+  if (wTemp <= -10) return `extreme cold (${wTemp.toFixed(1)}°C)`;
+  if (wSnow >= 2)   return `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  if (wWind >= 50)  return `strong wind (${Math.round(wWind)} km/h)`;
+  if (wTemp <= -6)  return `very cold temperatures (${wTemp.toFixed(1)}°C)`;
+  if (wSnow >= 1)   return `light snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  if (wWind >= 30)  return `moderate wind (${Math.round(wWind)} km/h)`;
+  if (wTemp <= -3)  return `icy conditions (${wTemp.toFixed(1)}°C)`;
+  return `marginal conditions`;
 }
 
 function buildFallbackNote(h) {
@@ -392,7 +400,9 @@ function asStringArray(v) {
 }
 
 function str(v) {
-  return typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
+  if (typeof v === "string") return v.trim();
+  if (v == null) return "";
+  return String(v).trim();
 }
 
 function resp(statusCode, bodyObj) {

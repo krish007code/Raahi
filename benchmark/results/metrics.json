@@ -1,0 +1,24 @@
+{
+  "baseline": {
+    "model": "ECMWF IFS d1 raw",
+    "rmse": 3.8638,
+    "mae": 3.1002,
+    "bias": -1.1456
+  },
+  "autogluon": {
+    "model": "WeightedEnsemble_L2",
+    "rmse": 2.8165,
+    "mae": 2.228
+  },
+  "improvement": {
+    "rmse_pct": 27.11,
+    "mae_pct": 28.13
+  },
+  "dataset": {
+    "total_rows": 24786,
+    "train_rows": 19828,
+    "test_rows": 4958,
+    "location": "Zojila Pass, 34.27889\u00b0N 75.47194\u00b0E, 3528m",
+    "period": "2024-01-19 to 2026-12-14"
+  }
+}
