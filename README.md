@@ -98,7 +98,22 @@ SageMaker Canvas compute was unavailable on the new account (all training job qu
 | Model | RMSE | Improvement |
 |---|---|---|
 | Raw ECMWF IFS d1 (baseline) | 3.864°C | — |
-| AutoGluon `WeightedEnsemble_L2` | **2.817°C** | **27.1%** |
+| AutoGluon `WeightedEnsemble_L2` | **2.816°C** | **27.1%** |
+
+**Per-model leaderboard** — AutoGluon reports `score_test` as **negative RMSE**, so the RMSE column below is `abs(score_test)`. Full file, including per-model fit/predict timings: [`benchmark/results/leaderboard.csv`](./benchmark/results/leaderboard.csv).
+
+| Model | Test RMSE (°C) | Val RMSE (°C) | Fit time (s) |
+|---|---|---|---|
+| `WeightedEnsemble_L2` | **2.816** | 1.282 | 196.2 |
+| `CatBoost` | 2.818 | 1.332 | 36.4 |
+| `RandomForestMSE` | 2.826 | 1.637 | 2.7 |
+| `ExtraTreesMSE` | 2.829 | 1.668 | 1.3 |
+| `LightGBMXT` | 2.838 | 1.515 | 36.7 |
+| `LightGBMLarge` | 2.857 | 1.330 | 114.2 |
+| `XGBoost` | 2.929 | 1.366 | 12.8 |
+| `LightGBM` | 2.958 | 1.346 | 32.9 |
+
+`score_val` is AutoGluon's internal random validation split and is optimistic; `score_test` is the chronological May–Dec 2026 holdout and is the number quoted above. The ensemble beats the best single model (`CatBoost`) by only 0.001°C on that holdout — the bias correction itself is doing the work, not the stacking.
 
 The 12×24 bias correction table (month × hour, 288 values) is baked into `web/src/lib/pass.ts` as a constant `BIAS_TABLE`. Every live temperature reading has `applyBiasCorrection(tempC, month, hour)` applied before passability scoring. Training artifacts are uploaded to S3 at `raahi-ml-artifacts-{account}/zojila-pass/`.
 
@@ -211,6 +226,7 @@ raahi/
     THRESHOLDS.md               Threshold justification with published sources
     results/
       metrics.json              Baseline vs AutoGluon RMSE numbers
+      leaderboard.csv           Per-model AutoGluon leaderboard (test/val RMSE)
       bias_table.json           12×24 correction table (deployed in pass.ts)
   amplify.jsonc                 Amplify Gen 3 config (spa_fallback for SPA routing)
   amplify.yml                   Build settings (web/ root, npm install, dist/)
