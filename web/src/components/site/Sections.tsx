@@ -14,7 +14,7 @@ const INCIDENTS: CardStackItem[] = [
     title: "Zojila Pass, J&K",
     description: "800+ passengers stranded in active snowfall — J&K Police, BRO & SDRF joint rescue.",
     imageSrc: "/images/zojila-pass.png",
-    href: "https://timesofindia.indiatimes.com/india/jammu-and-kashmir-fresh-snowfall-briefly-halts-traffic-on-sonamarg-zojila-highway/articleshow/104308427.cms",
+    href: "https://www.greaterkashmir.com/kashmir/j-k-over-800-stranded-along-srinagar-leh-highway-as-vehicles-snowbound-rescue-underway-12903207",
     tag: "Our case study",
     leadTime: "18h early warning",
   },
