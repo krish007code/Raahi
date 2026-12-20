@@ -26,20 +26,29 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 
 const MODEL_ID = "amazon.nova-lite-v1:0";
-const REGION   = process.env.AWS_REGION || "us-east-1";
-const bedrock  = new BedrockRuntimeClient({ region: REGION });
+const REGION = process.env.AWS_REGION || "us-east-1";
+const bedrock = new BedrockRuntimeClient({ region: REGION });
+const NOVA_API_KEY = (process.env.NOVA_API_KEY || "").trim();
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 
 const CORS = {
-  "Access-Control-Allow-Origin":  "*",
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Access-Control-Max-Age":       "86400",
-  "Content-Type":                 "application/json",
+  "Access-Control-Max-Age": "86400",
+  "Content-Type": "application/json",
 };
 
 const SYSTEM_PROMPT =
-  "You are a mountain pass safety advisor for drivers and checkpoint officers " +
-  "in the Himalayas. Write in simple, short sentences. Plain language. No jargon. " +
+  "You are a helpful mountain pass safety advisor for everyday drivers and checkpoint officers " +
+  "in the Himalayas. Write as if speaking to someone who is stressed, busy, and has no technical " +
+  "or weather background. Use short, simple sentences and everyday words. " +
+  "Never use technical jargon, acronyms, or model names (for example, do not say 'ECMWF', 'WeatherNext', " +
+  "'blended forecast', 'confidence interval', or 'accumulation' — instead say 'the forecast is uncertain', " +
+  "'heavy snow on the road', or 'strong wind'). " +
+  "Explain what each weather number means in plain terms (for example, instead of just 'vis 100 m', " +
+  "say 'you can barely see ahead'). " +
+  "Be calm, clear, and direct so anyone can read it in seconds and know exactly what to do. " +
   "Base all advice strictly on the hourly data provided — never invent conditions.";
 
 // Valid timeline actions (lowercase for normalisation).
@@ -83,10 +92,10 @@ export const handler = async (event) => {
     return resp(400, { error: "Request body must be a JSON object." });
   }
 
-  const route       = str(input.route)       || "Zojila Pass";
+  const route = str(input.route) || "Zojila Pass";
   const vehicleType = str(input.vehicleType) || "vehicle";
   const windowStart = str(input.windowStart) || "";
-  const windowEnd   = str(input.windowEnd)   || "";
+  const windowEnd = str(input.windowEnd) || "";
 
   // Accept up to 48 valid hourly objects; silently drop non-objects.
   const rawHourly = Array.isArray(input.hourly) ? input.hourly : [];
@@ -102,10 +111,10 @@ export const handler = async (event) => {
   const pd = input.peakDanger;
   const peakDanger =
     pd &&
-    typeof pd === "object" &&
-    toFiniteNumber(pd.startHour) !== null &&
-    toFiniteNumber(pd.endHour)   !== null &&
-    str(pd.worstBand)
+      typeof pd === "object" &&
+      toFiniteNumber(pd.startHour) !== null &&
+      toFiniteNumber(pd.endHour) !== null &&
+      str(pd.worstBand)
       ? { startHour: toFiniteNumber(pd.startHour), endHour: toFiniteNumber(pd.endHour), worstBand: str(pd.worstBand).toLowerCase() }
       : null;
 
@@ -113,16 +122,158 @@ export const handler = async (event) => {
     const plan = await generateWithNova({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger });
     return resp(200, { plan, source: "ai" });
   } catch (err) {
-    console.error("Bedrock/plan generation failed, using fallback:", err);
+    console.error("Bedrock failed, trying Nova API:", err);
     try {
-      const plan = fallbackPlan({ route, vehicleType, hourly, peakDanger });
-      return resp(200, { plan, source: "fallback" });
-    } catch (fallbackErr) {
-      console.error("Fallback also failed:", fallbackErr);
-      return resp(500, { error: "Could not generate advisory." });
+      const plan = await generateWithNovaApi({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger });
+      return resp(200, { plan, source: "ai" });
+    } catch (novaErr) {
+      console.error("Nova API failed, trying Gemini:", novaErr);
+      try {
+        const plan = await generateWithGemini({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger });
+        return resp(200, { plan, source: "ai" });
+      } catch (geminiErr) {
+        console.error("Gemini failed, using fallback:", geminiErr);
+        try {
+          const plan = fallbackPlan({ route, vehicleType, hourly, peakDanger });
+          return resp(200, { plan, source: "fallback" });
+        } catch (fallbackErr) {
+          console.error("Fallback also failed:", fallbackErr);
+          return resp(500, { error: "Could not generate advisory." });
+        }
+      }
     }
   }
 };
+
+// ---------------------------------------------------------------------------
+// Nova API fallback — called when Bedrock is unavailable
+// ---------------------------------------------------------------------------
+
+async function generateWithNovaApi({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger }) {
+  if (!NOVA_API_KEY) throw new Error("NOVA_API_KEY not set");
+
+  const table = hourly.map((h) => {
+    const band = str(h.band).toUpperCase();
+    const tempC = safeNum(h.tempC, 0);
+    const snow = safeNum(h.snowfall, 0);
+    const wind = safeNum(h.windspeed, 0);
+    const vis = safeNum(h.visibility, 9999);
+    return `${hourLabel(h.hour)}: ${tempC.toFixed(1)}°C, snow ${snow.toFixed(2)} cm/hr, wind ${Math.round(wind)} km/h, vis ${Math.round(vis)} m — ${band}`;
+  }).join("\n");
+
+  const worstBand = hourly
+    .map((h) => str(h.band).toLowerCase())
+    .reduce((w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w), "go");
+
+  const peakLine = peakDanger
+    ? `Worst window: ${hourLabel(peakDanger.startHour)} to ${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
+    : `No severe danger window.`;
+
+  const prompt = `You are a mountain pass safety advisor for Himalayan drivers.
+Route: ${route}. Vehicle: ${vehicleType}. Window: ${windowStart} to ${windowEnd}.
+Hourly conditions:
+${table}
+${peakLine} Worst band: ${worstBand.toUpperCase()}.
+
+Return ONLY valid JSON (no markdown, no code fences):
+{"passStatus":["line1","line2","line3"],"timeline":[{"label":"8am-9am","action":"Go","note":"note"}],"warningSigns":["s1","s2","s3","s4"],"ifStranded":["step1","step2","step3","step4"]}
+Rules: passStatus=3 lines (status/hazard/action). timeline=Go|Chains|Hold|Closed per hour with real numbers. warningSigns=4 hypothermia signs. ifStranded=4 steps including clearing exhaust before engine+cracked window, call 112. No text outside JSON.`;
+
+  const res = await fetch("https://api.nova.amazon.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${NOVA_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: "nova-2-lite-v1",
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.3,
+      max_tokens: 1200,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Nova API HTTP ${res.status}: ${errBody}`);
+  }
+
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content ?? "";
+  const plan = parsePlan(text, worstBand, hourly);
+  if (!plan) throw new Error("Could not parse Nova API output");
+  return plan;
+}
+
+// ---------------------------------------------------------------------------
+// Gemini Flash fallback — called when Bedrock and Nova API are unavailable
+// ---------------------------------------------------------------------------
+
+async function generateWithGemini({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger }) {
+  if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not set");
+
+  const table = hourly.map((h) => {
+    const band = str(h.band).toUpperCase();
+    const tempC = safeNum(h.tempC, 0);
+    const snow = safeNum(h.snowfall, 0);
+    const wind = safeNum(h.windspeed, 0);
+    const vis = safeNum(h.visibility, 9999);
+    return `${hourLabel(h.hour)}: ${tempC.toFixed(1)}°C, snow ${snow.toFixed(2)} cm/hr, wind ${Math.round(wind)} km/h, vis ${Math.round(vis)} m — ${band}`;
+  }).join("\n");
+
+  const worstBand = hourly
+    .map((h) => str(h.band).toLowerCase())
+    .reduce((w, c) => (ORDER.indexOf(c) > ORDER.indexOf(w) ? c : w), "go");
+
+  const peakLine = peakDanger
+    ? `Worst window: ${hourLabel(peakDanger.startHour)} to ${hourLabel(peakDanger.endHour)} (${peakDanger.worstBand.toUpperCase()}).`
+    : `No severe danger window.`;
+
+  const prompt = `You are a mountain pass safety advisor for Himalayan drivers.
+Route: ${route}. Vehicle: ${vehicleType}. Window: ${windowStart} to ${windowEnd}.
+Hourly conditions:
+${table}
+${peakLine} Worst band: ${worstBand.toUpperCase()}.
+
+Return ONLY valid JSON (no markdown, no code fences):
+{"passStatus":["line1","line2","line3"],"timeline":[{"label":"8am-9am","action":"Go","note":"note"}],"warningSigns":["s1","s2","s3","s4"],"ifStranded":["step1","step2","step3","step4"]}
+Rules: passStatus=3 lines (status/hazard/action). timeline=Go|Chains|Hold|Closed per hour with real numbers. warningSigns=4 hypothermia signs. ifStranded=4 steps including clearing exhaust before engine+cracked window, call 112. No text outside JSON.`;
+
+  const models = [
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash",
+  ];
+
+  let lastErr;
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      const plan = parsePlan(text, worstBand, hourly);
+      if (plan) return plan;
+      lastErr = new Error(`Could not parse output from ${model}`);
+      continue;
+    }
+
+    const errBody = await res.text();
+    lastErr = new Error(`Gemini HTTP ${res.status} (${model}): ${errBody}`);
+    // Only retry on temporary overload/rate-limit errors
+    if (res.status !== 503 && res.status !== 429) break;
+  }
+
+  throw lastErr ?? new Error("All Gemini models failed");
+}
 
 // ---------------------------------------------------------------------------
 // Nova Lite — corridor advisory prompt
@@ -131,13 +282,13 @@ export const handler = async (event) => {
 async function generateWithNova({ route, vehicleType, windowStart, windowEnd, hourly, peakDanger }) {
   // Build hourly table with multi-model and physics fields.
   const table = hourly.map((h) => {
-    const band  = str(h.band).toLowerCase();
+    const band = str(h.band).toLowerCase();
     const bandU = band.toUpperCase();
-    const tempC  = safeNum(h.tempC,  0);
+    const tempC = safeNum(h.tempC, 0);
     const tempWN = safeNum(h.tempCWN3, null);
-    const snow   = safeNum(h.snowfall, 0);
-    const wind   = safeNum(h.windspeed, 0);
-    const vis    = safeNum(h.visibility, 9999);
+    const snow = safeNum(h.snowfall, 0);
+    const wind = safeNum(h.windspeed, 0);
+    const vis = safeNum(h.visibility, 9999);
 
     let conf = "";
     if (h.confidence === "low") conf = " ⚠low-confidence";
@@ -155,14 +306,14 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
 
   // Physics hazard summaries.
   const refreezeHours = hourly.filter((h) => h.refreezeRisk).map((h) => hourLabel(h.hour));
-  const blowingHours  = hourly.filter((h) => h.blowingSnow).map((h) => hourLabel(h.hour));
-  const lowConfHours  = hourly.filter((h) => h.confidence === "low").map((h) => hourLabel(h.hour));
-  const maxSnow24h    = Math.max(0, ...hourly.map((h) => safeNum(h.snowfall24h, 0)));
+  const blowingHours = hourly.filter((h) => h.blowingSnow).map((h) => hourLabel(h.hour));
+  const lowConfHours = hourly.filter((h) => h.confidence === "low").map((h) => hourLabel(h.hour));
+  const maxSnow24h = Math.max(0, ...hourly.map((h) => safeNum(h.snowfall24h, 0)));
 
   const hazardLines = [
     refreezeHours.length > 0 ? `Refreeze risk (black ice) at: ${refreezeHours.join(", ")}.` : null,
-    blowingHours.length  > 0 ? `Blowing snow (whiteout without active fall) at: ${blowingHours.join(", ")}.` : null,
-    lowConfHours.length  > 0 ? `ECMWF and WeatherNext 3 disagree at: ${lowConfHours.join(", ")} — lean conservative.` : null,
+    blowingHours.length > 0 ? `Blowing snow (whiteout without active fall) at: ${blowingHours.join(", ")}.` : null,
+    lowConfHours.length > 0 ? `ECMWF and WeatherNext 3 disagree at: ${lowConfHours.join(", ")} — lean conservative.` : null,
     maxSnow24h >= 3 ? `24h accumulated snow: up to ${maxSnow24h.toFixed(1)} cm on the road surface.` : null,
   ].filter(Boolean).join("\n");
 
@@ -205,8 +356,8 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
     `- warningSigns: exactly 4 signs of hypothermia or altitude sickness, plain words.`,
     `- ifStranded: exactly 4 steps. Include: (1) stay in vehicle, (2) run engine in bursts with window cracked AND clear snow from exhaust pipe before starting, (3) call 112, (4) conserve warmth.`,
     refreezeHours.length > 0 ? `- REFREEZE at ${refreezeHours.join(", ")}: mention black ice in those timeline notes.` : null,
-    blowingHours.length  > 0 ? `- BLOWING SNOW at ${blowingHours.join(", ")}: mention whiteout risk even without snowfall.` : null,
-    lowConfHours.length  > 0 ? `- Models disagree at ${lowConfHours.join(", ")}: one note must say forecast uncertainty is high.` : null,
+    blowingHours.length > 0 ? `- BLOWING SNOW at ${blowingHours.join(", ")}: mention whiteout risk even without snowfall.` : null,
+    lowConfHours.length > 0 ? `- Models disagree at ${lowConfHours.join(", ")}: one note must say forecast uncertainty is high.` : null,
     maxSnow24h >= 3 ? `- 24h snow load is ${maxSnow24h.toFixed(1)} cm: mention surface accumulation in one note.` : null,
     `- No text outside the JSON.`,
   ].filter((l) => l !== null).join("\n");
@@ -222,9 +373,9 @@ async function generateWithNova({ route, vehicleType, windowStart, windowEnd, ho
     }),
   });
 
-  const out     = await bedrock.send(command);
+  const out = await bedrock.send(command);
   const decoded = JSON.parse(new TextDecoder().decode(out.body));
-  const text    = decoded?.output?.message?.content?.[0]?.text ?? "";
+  const text = decoded?.output?.message?.content?.[0]?.text ?? "";
 
   const plan = parsePlan(text, worstBand, hourly);
   if (!plan) throw new Error("Could not parse a valid plan from Nova output");
@@ -239,31 +390,31 @@ function parsePlan(text, worstBand = "go", hourly = []) {
   if (!text) return null;
   const cleaned = text.replace(/```json/gi, "").replaceAll("```", "").trim();
   const start = cleaned.indexOf("{");
-  const end   = cleaned.lastIndexOf("}");
+  const end = cleaned.lastIndexOf("}");
   if (start === -1 || end === -1 || end <= start) return null;
 
   let obj;
   try { obj = JSON.parse(cleaned.slice(start, end + 1)); }
   catch { return null; }
 
-  const passStatus   = asStringArray(obj.passStatus).slice(0, 3);
+  const passStatus = asStringArray(obj.passStatus).slice(0, 3);
   const warningSigns = asStringArray(obj.warningSigns).slice(0, 4);
-  const ifStranded   = asStringArray(obj.ifStranded).slice(0, 4);
+  const ifStranded = asStringArray(obj.ifStranded).slice(0, 4);
 
   const timeline = Array.isArray(obj.timeline)
     ? obj.timeline
-        .map((t, idx) => {
-          const rawAction = str(t?.action).toLowerCase();
-          // Clamp per-hour: Nova must not output a band SAFER than what the
-          // hourly data shows for that specific block. Use the hourly band
-          // at the matching index rather than the window worst-band.
-          const hourlyBand = str(hourly[idx]?.band ?? hourly[Math.min(idx, hourly.length - 1)]?.band).toLowerCase();
-          const safeAction = clampAction(rawAction, hourlyBand);
-          const label      = str(t?.label);
-          const displayAction = BAND_ACTION[safeAction] ?? "Closed";
-          return { label, action: displayAction, note: str(t?.note) };
-        })
-        .filter((t) => t.label || t.action || t.note)
+      .map((t, idx) => {
+        const rawAction = str(t?.action).toLowerCase();
+        // Clamp per-hour: Nova must not output a band SAFER than what the
+        // hourly data shows for that specific block. Use the hourly band
+        // at the matching index rather than the window worst-band.
+        const hourlyBand = str(hourly[idx]?.band ?? hourly[Math.min(idx, hourly.length - 1)]?.band).toLowerCase();
+        const safeAction = clampAction(rawAction, hourlyBand);
+        const label = str(t?.label);
+        const displayAction = BAND_ACTION[safeAction] ?? "Closed";
+        return { label, action: displayAction, note: str(t?.note) };
+      })
+      .filter((t) => t.label || t.action || t.note)
     : [];
 
   if (passStatus.length < 2 || timeline.length < 1 || warningSigns.length < 2 || ifStranded.length < 1) {
@@ -292,10 +443,10 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
   const bandLabel = { go: "Go", chains: "Chains Required", hold: "Hold at Checkpoint", closed: "Pass Closed" }[worstBand] ?? "Hold at Checkpoint";
 
   const worstHour = hourly.find((h) => str(h.band).toLowerCase() === worstBand) ?? hourly[0];
-  const wTemp  = safeNum(worstHour.tempC, 0);
-  const wSnow  = safeNum(worstHour.snowfall, 0);
-  const wWind  = safeNum(worstHour.windspeed, 0);
-  const wVis   = safeNum(worstHour.visibility, 9999);
+  const wTemp = safeNum(worstHour.tempC, 0);
+  const wSnow = safeNum(worstHour.snowfall, 0);
+  const wWind = safeNum(worstHour.windspeed, 0);
+  const wVis = safeNum(worstHour.visibility, 9999);
 
   const hazard = describeHazard(wTemp, wSnow, wWind, wVis);
 
@@ -310,9 +461,9 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
   ];
 
   const timeline = hourly.map((h) => {
-    const band   = str(h.band).toLowerCase();
+    const band = str(h.band).toLowerCase();
     const action = BAND_ACTION[band] ?? "Hold";
-    const note   = buildFallbackNote(h);
+    const note = buildFallbackNote(h);
     return { label: hourLabel(h.hour), action, note };
   });
 
@@ -334,29 +485,29 @@ function fallbackPlan({ route, vehicleType, hourly, peakDanger }) {
 }
 
 function describeHazard(wTemp, wSnow, wWind, wVis) {
-  if (wSnow >= 5)   return `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
-  if (wWind >= 70)  return `extreme wind (${Math.round(wWind)} km/h)`;
-  if (wVis  < 100)  return `near-zero visibility (${Math.round(wVis)} m)`;
+  if (wSnow >= 5) return `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  if (wWind >= 70) return `extreme wind (${Math.round(wWind)} km/h)`;
+  if (wVis < 100) return `near-zero visibility (${Math.round(wVis)} m)`;
   if (wTemp <= -10) return `extreme cold (${wTemp.toFixed(1)}°C)`;
-  if (wSnow >= 2)   return `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
-  if (wWind >= 50)  return `strong wind (${Math.round(wWind)} km/h)`;
-  if (wTemp <= -6)  return `very cold temperatures (${wTemp.toFixed(1)}°C)`;
-  if (wSnow >= 1)   return `light snowfall (${wSnow.toFixed(1)} cm/hr)`;
-  if (wWind >= 30)  return `moderate wind (${Math.round(wWind)} km/h)`;
-  if (wTemp <= -3)  return `icy conditions (${wTemp.toFixed(1)}°C)`;
+  if (wSnow >= 2) return `heavy snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  if (wWind >= 50) return `strong wind (${Math.round(wWind)} km/h)`;
+  if (wTemp <= -6) return `very cold temperatures (${wTemp.toFixed(1)}°C)`;
+  if (wSnow >= 1) return `light snowfall (${wSnow.toFixed(1)} cm/hr)`;
+  if (wWind >= 30) return `moderate wind (${Math.round(wWind)} km/h)`;
+  if (wTemp <= -3) return `icy conditions (${wTemp.toFixed(1)}°C)`;
   return `marginal conditions`;
 }
 
 function buildFallbackNote(h) {
-  const band  = str(h.band).toLowerCase();
+  const band = str(h.band).toLowerCase();
   const tempC = safeNum(h.tempC, 0);
-  const snow  = safeNum(h.snowfall, 0);
-  const wind  = safeNum(h.windspeed, 0);
-  const vis   = safeNum(h.visibility, 9999);
+  const snow = safeNum(h.snowfall, 0);
+  const wind = safeNum(h.windspeed, 0);
+  const vis = safeNum(h.visibility, 9999);
 
   const extras = [
     h.refreezeRisk ? "⚠ black ice risk" : null,
-    h.blowingSnow  ? "💨 blowing snow — reduced visibility" : null,
+    h.blowingSnow ? "💨 blowing snow — reduced visibility" : null,
   ].filter(Boolean).join("; ");
 
   let note;
@@ -378,7 +529,7 @@ function buildFallbackNote(h) {
 // ---------------------------------------------------------------------------
 
 function hourLabel(hour) {
-  const h   = ((Number(hour) % 24) + 24) % 24; // normalise 0-23 safely
+  const h = ((Number(hour) % 24) + 24) % 24; // normalise 0-23 safely
   const h12 = h % 12 === 0 ? 12 : h % 12;
   const ampm = h < 12 ? "am" : "pm";
   return `${h12}${ampm}`;
