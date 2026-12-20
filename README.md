@@ -1,32 +1,6 @@
 <div align="center">
 
-<svg width="760" height="200" viewBox="0 0 760 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- Left range -->
-  <polyline points="20,160 70,80 110,120 160,45 210,160" fill="none" stroke="#94a3b8" stroke-width="1.2" opacity="0.5"/>
-  <!-- Snow cap left -->
-  <polygon points="160,45 148,80 172,80" fill="#cbd5e1" opacity="0.6"/>
-  <!-- Right range -->
-  <polyline points="550,160 600,70 640,105 700,30 760,160" fill="none" stroke="#94a3b8" stroke-width="1.2" opacity="0.4"/>
-  <!-- Snow cap right -->
-  <polygon points="700,30 688,65 712,65" fill="#cbd5e1" opacity="0.6"/>
-  <!-- Centre content -->
-  <text x="380" y="80" font-family="system-ui,-apple-system,sans-serif" font-size="58" font-weight="800" letter-spacing="-3" text-anchor="middle" fill="currentColor">Raahi</text>
-  <text x="380" y="105" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="500" letter-spacing="3" text-anchor="middle" fill="#64748b">HIMALAYAN PASS SAFETY ADVISOR</text>
-  <!-- Divider -->
-  <line x1="280" y1="118" x2="480" y2="118" stroke="#e2e8f0" stroke-width="1"/>
-  <!-- Three stat pills -->
-  <rect x="143" y="130" width="148" height="26" rx="13" fill="#0ea5e9" opacity="0.12"/>
-  <circle cx="162" cy="143" r="5" fill="#0ea5e9" opacity="0.7"/>
-  <text x="250" y="147" font-family="system-ui,sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#0ea5e9">6 / 6 Incidents Flagged</text>
-  <rect x="306" y="130" width="148" height="26" rx="13" fill="#10b981" opacity="0.12"/>
-  <circle cx="325" cy="143" r="5" fill="#10b981" opacity="0.7"/>
-  <text x="413" y="147" font-family="system-ui,sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#10b981">27.7 % RMSE Improvement</text>
-  <rect x="469" y="130" width="148" height="26" rx="13" fill="#f59e0b" opacity="0.12"/>
-  <circle cx="488" cy="143" r="5" fill="#f59e0b" opacity="0.7"/>
-  <text x="576" y="147" font-family="system-ui,sans-serif" font-size="11" font-weight="700" text-anchor="middle" fill="#f59e0b">18 h Early Warning</text>
-  <!-- Sub-line -->
-  <text x="380" y="178" font-family="system-ui,sans-serif" font-size="11.5" text-anchor="middle" fill="#94a3b8">Multi-model · AutoGluon · Amazon Bedrock · Real incidents · 9 passes</text>
-</svg>
+<img src="images/banner.png" alt="Raahi — Himalayan Pass Safety Advisor" width="100%"/>
 
 <br/>
 
