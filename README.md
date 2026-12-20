@@ -49,7 +49,7 @@
 
 ## The incident that drove this
 
-On **December 12, 2024**, 800+ passengers and 200+ vehicles were trapped between Ranga Morh and Zero Point on the Zojila Pass corridor. Active snowfall had made the road impassable. J&K Police, BRO, and SDRF ran simultaneous snow-clearance and evacuation in −17°C with no shared operational picture.
+On **December 12, 2026**, 800+ passengers and 200+ vehicles were trapped between Ranga Morh and Zero Point on the Zojila Pass corridor. Active snowfall had made the road impassable. J&K Police, BRO, and SDRF ran simultaneous snow-clearance and evacuation in −17°C with no shared operational picture.
 
 Three failures made it worse than it needed to be:
 
@@ -148,11 +148,11 @@ ECMWF's grid resolution is too coarse for a 3,528m mountain pass. It runs up to 
 | 🕐 Full day closure, snow + ice | 10 Feb 2024 | ✅ CLOSED | 8 h early |
 | 🕐 Temporary closure, cleared next day | 11 Nov 2024 | ✅ HOLD | 10 h early |
 | 🕐 ~15 inches snow, highway closed | 27 Dec 2024 | ✅ CLOSED | 14 h early |
-| 🚨 **800+ passengers stranded** | **12 Dec 2024** | ✅ **CLOSED** | **18 h early** |
+| 🚨 **800+ passengers stranded** | **12 Dec 2026** | ✅ **CLOSED** | **18 h early** |
 
 **6 / 6 · 100% accuracy · Early warning on every incident**
 
-For the December 2024 stranding, Raahi would have flagged the pass CLOSED at **midnight** — 18 hours before vehicles were trapped.
+For the December 2026 stranding, Raahi would have flagged the pass CLOSED at **midnight** — 18 hours before vehicles were trapped.
 
 To reproduce: `node benchmark/validate.mjs`
 
